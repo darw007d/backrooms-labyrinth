@@ -139,11 +139,12 @@ export function createApp({
     let allowance = 60, refilled = Date.now();
     ws.alive = true;
     const send = (msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
+    // Why: a word that the page turns into a sentence in the player's language (shared/lang.js).
     const refuse = (why) => send({ t: 'refused', why });
 
     function start(m) {
       if (m.t === 'create') {
-        if (creations.blocked(ip)) return refuse('That is a lot of new labyrinths! Try again in a few minutes.');
+        if (creations.blocked(ip)) return refuse('creations');
         creations.hit(ip);
         let code;
         do code = newWorldCode(); while (store.getWorld(code));
@@ -151,9 +152,9 @@ export function createApp({
         return admit(getRoom(code), m);
       }
       if (m.t !== 'join' && m.t !== 'resume') return undefined;
-      if (guesses.blocked(ip)) return refuse('Too many wrong codes. Take a break and try again in ten minutes.');
+      if (guesses.blocked(ip)) return refuse('guesses');
       const found = getRoom(cleanCode(m.world));
-      if (!found) { guesses.hit(ip); return refuse('No labyrinth has that code. Check the spelling?'); }
+      if (!found) { guesses.hit(ip); return refuse('code'); }
       return admit(found, m);
     }
 
@@ -162,13 +163,13 @@ export function createApp({
       if (m.t === 'resume') {
         key = cleanCode(m.key);
         const saved = store.getPlayer(r.code, hashKey(r.code, key));
-        if (!saved) { guesses.hit(ip); return refuse('That explorer code does not match this labyrinth.'); }
+        if (!saved) { guesses.hit(ip); return refuse('key'); }
         const old = r.players.get(saved.id);
         if (old) { r.leave(old); old.kick(); }
         // Read again: leaving has just saved the newest progress.
         p = store.getPlayer(r.code, hashKey(r.code, key));
       }
-      if (r.players.size >= maxPlayers) return refuse(`This labyrinth is full (${maxPlayers} explorers).`);
+      if (r.players.size >= maxPlayers) return refuse('full');
       if (!p) {
         key = newPlayerKey();
         p = r.newPlayer(m.look, hashKey(r.code, key));

@@ -142,7 +142,7 @@ export class ArtifactSocket {
 
   send(text) {
     const m = JSON.parse(text);
-    if (!this.me) { this.begin(m).catch(() => this.tell({ t: 'refused', why: 'The labyrinth did not answer. Please try again.' })); return; }
+    if (!this.me) { this.begin(m).catch(() => this.tell({ t: 'refused', why: 'answer' })); return; }
     const before = new Set(this.room.world.openDoors);
     this.room.handle(this.me, m);
     if (m.t === 'open' && this.room.world.openDoors.has(m.door) && !before.has(m.door)) this.mine.set(m.door, true);
@@ -152,7 +152,7 @@ export class ArtifactSocket {
     if (this.starting) return;
     this.starting = true;
     const { db, live } = await connectServices();
-    if (!db) { this.starting = false; this.tell({ t: 'refused', why: 'Sign in to Claude in this browser first, then open this page again.' }); return; }
+    if (!db) { this.starting = false; this.tell({ t: 'refused', why: 'signin' }); return; }
     this.db = db;
     await writing;
 
@@ -164,7 +164,7 @@ export class ArtifactSocket {
       await labyrinths(db).doc(code).set({ created: Date.now() }); // last: this is what lists it on the start page
     } else {
       const saved = await fresh(db.doc(`labyrinths/${code}/parts/layout`));
-      if (!saved.exists) { this.starting = false; this.tell({ t: 'refused', why: 'That labyrinth is not there any more.' }); return; }
+      if (!saved.exists) { this.starting = false; this.tell({ t: 'refused', why: 'gone' }); return; }
       layout = saved.data();
     }
 
@@ -181,7 +181,7 @@ export class ArtifactSocket {
     let me, key = m.key;
     if (m.t === 'resume') {
       const doc = unsaved.has(key) ? null : await fresh(explorers(db, code).doc(key));
-      if (doc && !doc.exists) { this.starting = false; this.tell({ t: 'refused', why: 'That explorer is not there any more.' }); return; }
+      if (doc && !doc.exists) { this.starting = false; this.tell({ t: 'refused', why: 'explorer' }); return; }
       me = toPlayer(key, doc ? doc.data() : unsaved.get(key), room.world.size ** 2);
     } else {
       if (m.t === 'join') for (const d of (await fresh(explorers(db, code))).docs) looks.push(cleanLook(d.data().look));

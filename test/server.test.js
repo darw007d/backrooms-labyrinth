@@ -76,14 +76,14 @@ test('wrong codes, full labyrinths, other sites and stray files are refused', { 
   const a = await s.connect({ t: 'create' });
   const { world } = await a.next('key');
   const b = await s.connect({ t: 'join', world });
-  assert.match((await b.next('refused')).why, /full/);
+  assert.match((await b.next('refused')).why, /^full$/);
   b.send({ t: 'resume', world, key: 'NOT-A-REAL-1234' });
-  assert.match((await b.next('refused')).why, /explorer code/);
+  assert.match((await b.next('refused')).why, /^key$/);
   b.ws.send('{{{'); b.ws.send('null'); b.ws.send('5');
   b.send({ t: 'join', world: { evil: 1 } });
-  assert.match((await b.next('refused')).why, /No labyrinth/);
+  assert.match((await b.next('refused')).why, /^code$/);
   b.send({ t: 'join', world });
-  assert.match((await b.next('refused')).why, /Too many wrong codes/);
+  assert.match((await b.next('refused')).why, /^guesses$/);
 
   await assert.rejects(s.connect(null, { origin: 'https://elsewhere.example' }));
 

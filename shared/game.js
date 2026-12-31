@@ -17,6 +17,8 @@ export const SHAPES = ['star', 'moon', 'heart', 'diamond'];
 
 export const THEMES = ['Yellow Halls', 'Pool Rooms', 'Party Rooms', 'Indoor Garden', 'Night Office'];
 
+// Names, themes, teddies and phrases are in English here; lang.js has the French.
+
 // Players never type a name: they pick from these lists, so no real names
 // and no rude ones can reach other children.
 export const NAME_A = ['Brave', 'Sneaky', 'Giggly', 'Sleepy', 'Speedy', 'Curious', 'Cosmic', 'Bouncy',
@@ -24,8 +26,6 @@ export const NAME_A = ['Brave', 'Sneaky', 'Giggly', 'Sleepy', 'Speedy', 'Curious
 export const NAME_B = ['Otter', 'Panda', 'Gecko', 'Penguin', 'Fox', 'Koala', 'Badger', 'Owl',
   'Turtle', 'Llama', 'Hedgehog', 'Dolphin', 'Raccoon', 'Hamster', 'Dragon', 'Yeti'];
 export const COLORS = ['#ffcf33', '#ff7a59', '#4cc9f0', '#80ed99', '#c77dff', '#ff8fc7', '#f1f1f1', '#ff9f1c'];
-
-export const playerName = (look) => `${NAME_A[look.a]} ${NAME_B[look.b]}`;
 
 export const TEDDY_NAMES = ['Biscuit', 'Pudding', 'Waffles', 'Pickle', 'Noodle', 'Marbles', 'Pancake', 'Button',
   'Muffin', 'Pepper', 'Cookie', 'Truffle', 'Bubbles', 'Peanut', 'Ziggy', 'Mochi', 'Toffee', 'Sprout',

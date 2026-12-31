@@ -14,12 +14,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="view" aria-label="First-person view of the labyrinth"></canvas>
+<canvas id="view" data-tl="view" aria-label="First-person view of the labyrinth"></canvas>
 
 <div id="hud" hidden>
   <div id="crosshair"></div>
   <div id="map-box">
-    <button id="map-btn" type="button" aria-label="Open the big map"><canvas id="minimap" width="440" height="440"></canvas></button>
+    <button id="map-btn" data-tl="openMap" type="button" aria-label="Open the big map"><canvas id="minimap" width="440" height="440"></canvas></button>
     <div id="place"></div>
   </div>
   <div id="bag">
@@ -30,47 +30,48 @@
   </div>
   <div id="prompt" role="status"></div>
   <div id="toasts" role="status"></div>
-  <button id="pause-btn" class="round touch" type="button" aria-label="Pause">⏸</button>
+  <button id="pause-btn" data-tl="pause" class="round touch" type="button" aria-label="Pause">⏸</button>
   <div id="stick" class="touch"><i></i></div>
-  <button id="jump" class="round touch" type="button" aria-label="Jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v8H9v-8H4z"/></svg></button>
-  <button id="talk" class="round touch" type="button" aria-label="Talk to friends">💬</button>
-  <button id="use" type="button" aria-label="Open the secret door" hidden><canvas width="160" height="160"></canvas></button>
+  <button id="jump" data-tl="jump" class="round touch" type="button" aria-label="Jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v8H9v-8H4z"/></svg></button>
+  <button id="talk" data-tl="talk" class="round touch" type="button" aria-label="Talk to friends">💬</button>
+  <button id="use" data-tl="use" type="button" aria-label="Open the secret door" hidden><canvas width="160" height="160"></canvas></button>
   <div id="emotes" hidden></div>
-  <div id="help" class="mouse">
+  <div id="help" class="mouse" data-t="help">
     <kbd>1</kbd>–<kbd>5</kbd> talk &nbsp; <kbd>M</kbd> map &nbsp; <kbd>Esc</kbd> pause
   </div>
 </div>
 
 <div id="bigmap" hidden>
   <canvas id="bigmap-canvas"></canvas>
-  <button id="map-close" class="big" type="button">Back to the labyrinth</button>
+  <button id="map-close" data-t="back" class="big" type="button">Back to the labyrinth</button>
 </div>
 
 <main id="menu" class="screen">
-  <h1>Backrooms <span>Labyrinth</span></h1>
-  <p class="tagline">A huge, humming, slightly silly maze. Things jump out. Nothing bites.</p>
+  <div class="langs" role="group" aria-label="Language / Langue"></div>
+  <h1 data-t="title">Backrooms <span>Labyrinth</span></h1>
+  <p class="tagline" data-t="tagline">A huge, humming, slightly silly maze. Things jump out. Nothing bites.</p>
   <div class="cards">
     <section class="card">
-      <h2>You are</h2>
+      <h2 data-t="youAre">You are</h2>
       <div id="who"><span id="dot"></span><strong id="who-name"></strong></div>
-      <button id="reroll" type="button">🎲 Another name</button>
-      <div id="colors" role="group" aria-label="Suit colour"></div>
-      <h2>How spooky?</h2>
+      <button id="reroll" data-t="reroll" type="button">🎲 Another name</button>
+      <div id="colors" data-tl="colours" role="group" aria-label="Suit colour"></div>
+      <h2 data-t="howSpooky">How spooky?</h2>
       <div class="choices" id="scare-menu"></div>
     </section>
     <section class="card">
-      <button id="create" class="big" type="button">▶ New labyrinth</button>
+      <button id="create" data-t="create" class="big" type="button">▶ New labyrinth</button>
       <form id="join">
-        <label for="code">👫 Join friends with their code</label>
-        <div class="row"><input id="code" placeholder="TIGER-KITE-482" autocomplete="off" spellcheck="false" maxlength="40" required><button>Join</button></div>
+        <label for="code" data-t="code">👫 Join friends with their code</label>
+        <div class="row"><input id="code" placeholder="TIGER-KITE-482" autocomplete="off" spellcheck="false" maxlength="40" required><button data-t="join">Join</button></div>
       </form>
       <div id="saves"></div>
       <details id="elsewhere">
-        <summary>Continue from another device</summary>
+        <summary data-t="another">Continue from another device</summary>
         <form id="resume">
-          <label for="r-world">Labyrinth code</label><input id="r-world" autocomplete="off" spellcheck="false" maxlength="40" required>
-          <label for="r-key">Your explorer code</label><input id="r-key" autocomplete="off" spellcheck="false" maxlength="50" required>
-          <button>Continue</button>
+          <label for="r-world" data-t="worldCode">Labyrinth code</label><input id="r-world" autocomplete="off" spellcheck="false" maxlength="40" required>
+          <label for="r-key" data-t="playerCode">Your explorer code</label><input id="r-key" autocomplete="off" spellcheck="false" maxlength="50" required>
+          <button data-t="resume">Continue</button>
         </form>
       </details>
       <p id="menu-error" role="alert"></p>
@@ -81,27 +82,28 @@
 <div id="pause" class="screen" hidden>
   <section class="card">
     <h2 id="pause-title">Ready?</h2>
-    <button id="play" class="big" type="button">▶ Explore</button>
-    <p class="touch">Left thumb walks, and runs if you push further. Right thumb looks around.</p>
+    <button id="play" data-t="explore" class="big" type="button">▶ Explore</button>
+    <p class="touch" data-t="thumbs">Left thumb walks, and runs if you push further. Right thumb looks around.</p>
     <div class="controls mouse">
-      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (same keys on every keyboard layout)</div>
-      <div><kbd>↑</kbd><kbd>↓</kbd> walk &nbsp; <kbd>←</kbd><kbd>→</kbd> turn, no mouse needed</div>
-      <div><kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>E</kbd> or click: secret door</div>
+      <div data-t="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (same keys on every keyboard layout)</div>
+      <div data-t="arrows"><kbd>↑</kbd><kbd>↓</kbd> walk &nbsp; <kbd>←</kbd><kbd>→</kbd> turn, no mouse needed</div>
+      <div data-t="others"><kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>E</kbd> or click: secret door</div>
     </div>
-    <p id="invite">👫 Friends can join with <output id="p-world"></output></p>
-    <button id="share" type="button">Send the link to a friend</button>
-    <h3>How spooky?</h3>
+    <p id="invite"><span data-t="invite">👫 Friends can join with</span> <output id="p-world"></output></p>
+    <button id="share" data-t="share" type="button">Send the link to a friend</button>
+    <h3 data-t="howSpooky">How spooky?</h3>
     <div class="choices" id="scare-pause"></div>
-    <label class="row">🔊 <input aria-label="Sound"  id="volume" type="range" min="0" max="100"></label>
-    <p class="quiet">Everything is saved by itself, all the time.</p>
-    <details id="grown-ups"><summary>For grown-ups: continue on another device</summary>
-      <p>On the start page there, choose “Continue from another device” and type the labyrinth code and this explorer code. Keep it private: <output id="p-key"></output></p>
+    <label class="row">🔊 <input aria-label="Sound" data-tl="sound" id="volume" type="range" min="0" max="100"></label>
+    <p class="quiet" data-t="saved">Everything is saved by itself, all the time.</p>
+    <details id="grown-ups"><summary data-t="grownUps">For grown-ups: continue on another device</summary>
+      <p><span data-t="grownUpsHow">On the start page there, choose “Continue from another device” and type the labyrinth code and this explorer code. Keep it private:</span> <output id="p-key"></output></p>
     </details>
-    <button id="leave" type="button">Leave the labyrinth</button>
+    <button id="leave" data-t="leave" type="button">Leave the labyrinth</button>
+    <div class="langs" role="group" aria-label="Language / Langue"></div>
   </section>
 </div>
 
-<div id="offline" class="screen" hidden><section class="card"><h2>The lights went out for a second...</h2><p>Finding the way back in. Your exploration is saved.</p></section></div>
+<div id="offline" class="screen" hidden><section class="card"><h2 data-t="lights">The lights went out for a second...</h2><p data-t="wayBack">Finding the way back in. Your exploration is saved.</p></section></div>
 
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
 <script type="module" src="js/main.js"></script>

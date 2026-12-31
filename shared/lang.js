@@ -1,0 +1,174 @@
+// Everything the game says, in English and in French. Players in one labyrinth may use different languages:
+// names, teddies and phrases travel as numbers, and every screen puts its own words to them.
+import { EMOTES, NAME_A, NAME_B, TEDDY_NAMES, THEMES } from './game.js';
+
+export const LANGS = { en: 'English', fr: 'Français' };
+
+let lang = 'en';
+export const getLang = () => lang;
+export const setLang = (l) => { lang = Object.hasOwn(LANGS, l) ? l : 'en'; };
+// The first language of the device that the game speaks.
+export const pickLang = (wanted) => wanted.map((l) => l.slice(0, 2).toLowerCase()).find((l) => Object.hasOwn(LANGS, l)) ?? 'en';
+
+const SHAPE_EN = ['star', 'moon', 'heart', 'diamond'];
+const SHAPE_FR = ['étoile', 'lune', 'cœur', 'losange'];
+const UN = ['une', 'une', 'un', 'un'];
+
+// [masculine, feminine]
+const FR_A = [['Brave', 'Brave'], ['Rusé', 'Rusée'], ['Rigolo', 'Rigolote'], ['Endormi', 'Endormie'], ['Rapide', 'Rapide'],
+  ['Curieux', 'Curieuse'], ['Cosmique', 'Cosmique'], ['Bondissant', 'Bondissante'], ['Malin', 'Maligne'], ['Duveteux', 'Duveteuse'],
+  ['Chanceux', 'Chanceuse'], ['Costaud', 'Costaude'], ['Dansant', 'Dansante'], ['Étincelant', 'Étincelante'], ['Joyeux', 'Joyeuse'],
+  ['Discret', 'Discrète']];
+const FR_B = ['Loutre', 'Panda', 'Gecko', 'Pingouin', 'Renard', 'Koala', 'Castor', 'Hibou', 'Tortue', 'Lama', 'Hérisson', 'Dauphin',
+  'Raton', 'Hamster', 'Dragon', 'Yéti'];
+const FEMININE = new Set(['Loutre', 'Tortue']);
+
+export const TEXT = {
+  en: {
+    name: (a, b) => `${NAME_A[a]} ${NAME_B[b]}`,
+    themes: THEMES,
+    welcomeTo: THEMES.map((t) => `Welcome to the ${t}`),
+    teddies: TEDDY_NAMES,
+    emotes: EMOTES.map((e) => e.text),
+    scares: {
+      cozy: ['🙂 Cozy', 'Silly monsters say hello. No jump scares.'],
+      spooky: ['👻 Spooky', 'Footsteps, dimming lights, a BOO now and then.'],
+      extra: ['😱 Extra spooky', 'Lots of surprises. Still nobody gets hurt.'],
+    },
+    refused: {
+      creations: 'That is a lot of new labyrinths! Try again in a few minutes.',
+      guesses: 'Too many wrong codes. Take a break and try again in ten minutes.',
+      code: 'No labyrinth has that code. Check the spelling?',
+      key: 'That explorer code does not match this labyrinth.',
+      full: 'This labyrinth is full.',
+      answer: 'The labyrinth did not answer. Please try again.',
+      signin: 'Sign in to Claude in this browser first, then open this page again.',
+      gone: 'That labyrinth is not there any more.',
+      explorer: 'That explorer is not there any more.',
+    },
+    unreachable: 'Cannot reach the labyrinth. Is the server running?',
+    noFamily: 'Cannot reach the saved labyrinths. Is this browser signed in to Claude?',
+    noLoad: 'The labyrinth could not load. Try reloading the page.',
+    elsewhere: 'This explorer was opened in another window, so it carries on there.',
+    joinAs: (n) => `Join as ${n}`,
+    playing: 'playing now',
+    continue: 'Continue exploring',
+    suit: (n) => `Suit colour ${n}`,
+    cameIn: (n) => `${n} came in`,
+    wentHome: (n) => `${n} went home`,
+    foundKey: (s) => `A ${SHAPE_EN[s]} key! It opens every secret door with a ${SHAPE_EN[s]}.`,
+    foundParchment: (d) => `A parchment! It drew a new piece to the ${
+      ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][d]} on your map.`,
+    foundTeddy: (t) => `You found ${TEDDY_NAMES[t]}, a lost teddy!`,
+    friendTeddy: (n, t) => `${n} found ${TEDDY_NAMES[t]}!`,
+    locked: (s) => `Locked. Somewhere there is a ${SHAPE_EN[s]} key.`,
+    says: (n, e) => `${n ?? 'You'}: ${EMOTES[e].text}`,
+    ready: (n) => `Ready, ${n}?`,
+    keyLabel: (s, have) => `${SHAPE_EN[s]} key: ${have ? 'found' : 'not found yet'}`,
+    pressE: 'Press E to open the secret door',
+    needKey: (s) => `A ${SHAPE_EN[s]} on the wall... A ${SHAPE_EN[s]} key would open it.`,
+    percent: (v) => `${v.toFixed(1)}%`,
+    copied: 'Link copied!',
+  },
+  fr: {
+    name: (a, b) => `${FR_B[b]} ${FR_A[a][FEMININE.has(FR_B[b]) ? 1 : 0]}`,
+    themes: ['Couloirs jaunes', 'Salles piscine', 'Salles de fête', 'Jardin intérieur', 'Bureau de nuit'],
+    welcomeTo: ['Bienvenue dans les Couloirs jaunes', 'Bienvenue dans les Salles piscine', 'Bienvenue dans les Salles de fête',
+      'Bienvenue dans le Jardin intérieur', 'Bienvenue dans le Bureau de nuit'],
+    teddies: ['Biscuit', 'Flan', 'Gaufre', 'Cornichon', 'Nouille', 'Bille', 'Crêpe', 'Bouton', 'Muffin', 'Poivre', 'Cookie', 'Truffe',
+      'Bulle', 'Cacahuète', 'Ziggy', 'Mochi', 'Caramel', 'Radis', 'Bonbon', 'Bretzel', 'Cacao', 'Ravioli', 'Pop-corn', 'Figue'],
+    emotes: ['Coucou !', 'Par ici !', 'Regarde ça !', 'Ça fait peur !', 'Ha ha ha !'],
+    scares: {
+      cozy: ['🙂 Tout doux', 'Des monstres rigolos te disent bonjour. Pas de sursauts.'],
+      spooky: ['👻 Qui fait peur', 'Des bruits de pas, des lumières qui baissent, un BOUH de temps en temps.'],
+      extra: ['😱 Qui fait très peur', 'Plein de surprises. Mais personne ne se fait mal.'],
+    },
+    refused: {
+      creations: 'Ça fait beaucoup de nouveaux labyrinthes ! Réessaie dans quelques minutes.',
+      guesses: 'Trop de codes faux. Fais une pause et réessaie dans dix minutes.',
+      code: 'Aucun labyrinthe n’a ce code. Tu as bien tout écrit ?',
+      key: 'Ce code d’explorateur ne va pas avec ce labyrinthe.',
+      full: 'Ce labyrinthe est complet.',
+      answer: 'Le labyrinthe n’a pas répondu. Réessaie.',
+      signin: 'Connecte-toi d’abord à Claude dans ce navigateur, puis rouvre cette page.',
+      gone: 'Ce labyrinthe n’existe plus.',
+      explorer: 'Cet explorateur n’existe plus.',
+    },
+    unreachable: 'Impossible de joindre le labyrinthe. Le serveur est-il allumé ?',
+    noFamily: 'Impossible de trouver les labyrinthes enregistrés. Ce navigateur est-il connecté à Claude ?',
+    noLoad: 'Le labyrinthe n’a pas pu se charger. Recharge la page.',
+    elsewhere: 'Cet explorateur a été ouvert dans une autre fenêtre : l’aventure continue là-bas.',
+    joinAs: (n) => `Rejoindre : ${n}`,
+    playing: 'joue en ce moment',
+    continue: 'Continuer à explorer',
+    suit: (n) => `Couleur de combinaison ${n}`,
+    cameIn: (n) => `${n} arrive !`,
+    wentHome: (n) => `${n} rentre à la maison`,
+    foundKey: (s) => `Une clé ${SHAPE_FR[s]} ! Elle ouvre toutes les portes secrètes qui ont ${UN[s]} ${SHAPE_FR[s]}.`,
+    foundParchment: (d) => `Un parchemin ! Il a dessiné un nouveau morceau de ta carte, ${
+      ['au nord', 'au nord-est', 'à l’est', 'au sud-est', 'au sud', 'au sud-ouest', 'à l’ouest', 'au nord-ouest'][d]}.`,
+    foundTeddy: (t) => `Tu as trouvé ${TEXT.fr.teddies[t]}, un doudou perdu !`,
+    friendTeddy: (n, t) => `${n} a trouvé ${TEXT.fr.teddies[t]} !`,
+    locked: (s) => `C’est fermé. Il y a une clé ${SHAPE_FR[s]} quelque part.`,
+    says: (n, e) => `${n ?? 'Toi'} : ${TEXT.fr.emotes[e]}`,
+    ready: (n) => `On y va, ${n} ?`,
+    keyLabel: (s, have) => `Clé ${SHAPE_FR[s]} : ${have ? 'trouvée' : 'pas encore trouvée'}`,
+    pressE: 'Appuie sur E pour ouvrir la porte secrète',
+    needKey: (s) => `${UN[s] === 'un' ? 'Un' : 'Une'} ${SHAPE_FR[s]} sur le mur... Il faut une clé ${SHAPE_FR[s]} pour ouvrir.`,
+    percent: (v) => `${v.toFixed(1).replace('.', ',')} %`,
+    copied: 'Lien copié !',
+  },
+};
+
+// French for the fixed text of index.html, by data-t; the page itself holds the English.
+export const PAGE_FR = {
+  title: 'Labyrinthe <span>Backrooms</span>',
+  tagline: 'Un immense labyrinthe qui bourdonne, un peu fou. Des surprises surgissent. Rien ne mord.',
+  youAre: 'Tu es',
+  reroll: '🎲 Un autre nom',
+  howSpooky: 'Ça doit faire peur ?',
+  create: '▶ Nouveau labyrinthe',
+  code: '👫 Rejoins tes amis avec leur code',
+  join: 'Rejoindre',
+  another: 'Continuer depuis un autre appareil',
+  worldCode: 'Code du labyrinthe',
+  playerCode: 'Ton code d’explorateur',
+  resume: 'Continuer',
+  explore: '▶ Explorer',
+  thumbs: 'Le pouce gauche fait marcher, et courir si tu pousses plus loin. Le pouce droit fait regarder autour de toi.',
+  wasd: '<kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> marcher (W A S D sur un clavier QWERTY)',
+  arrows: '<kbd>↑</kbd><kbd>↓</kbd> marcher &nbsp; <kbd>←</kbd><kbd>→</kbd> tourner, sans souris',
+  others: '<kbd>Maj</kbd> courir &nbsp; <kbd>Espace</kbd> sauter &nbsp; <kbd>E</kbd> ou clic : porte secrète',
+  invite: '👫 Tes amis peuvent te rejoindre avec',
+  share: 'Envoyer le lien à un ami',
+  saved: 'Tout est enregistré tout seul, tout le temps.',
+  grownUps: 'Pour les grands : continuer sur un autre appareil',
+  grownUpsHow: 'Sur la page de départ de l’autre appareil, choisissez « Continuer depuis un autre appareil », puis tapez le code du labyrinthe et ce code d’explorateur. Gardez-le pour vous :',
+  leave: 'Quitter le labyrinthe',
+  lights: 'Les lumières se sont éteintes une seconde...',
+  wayBack: 'On cherche le chemin du retour. Ton exploration est enregistrée.',
+  back: 'Retour au labyrinthe',
+  help: '<kbd>1</kbd>–<kbd>5</kbd> parler &nbsp; <kbd>M</kbd> carte &nbsp; <kbd>Échap</kbd> pause',
+  // Labels for screen readers
+  view: 'Le labyrinthe vu par tes yeux',
+  openMap: 'Ouvrir la grande carte',
+  pause: 'Pause',
+  jump: 'Sauter',
+  talk: 'Parler aux amis',
+  use: 'Ouvrir la porte secrète',
+  colours: 'Couleur de combinaison',
+  sound: 'Son',
+};
+
+// French keeps a space, one that never breaks a line, before ! ? : ; % and inside « ».
+const spaced = (v) => {
+  if (typeof v === 'string') return v.replace(/ ([!?:;%»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+  if (typeof v === 'function') return (...a) => spaced(v(...a));
+  if (Array.isArray(v)) return v.map(spaced);
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, spaced(x)]));
+};
+TEXT.fr = spaced(TEXT.fr);
+Object.assign(PAGE_FR, spaced(PAGE_FR));
+
+export const t = () => TEXT[lang];
+export const playerName = (look) => t().name(look.a, look.b);

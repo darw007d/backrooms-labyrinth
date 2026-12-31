@@ -47,6 +47,7 @@ In this version each page runs the rules for its own explorer.
 - **24 secret rooms**, each with a lost teddy.
 - **Friendly scares** at three levels, chosen by each player: Cozy (no jump scares, the default), Spooky, Extra spooky.
   They are pictures and sounds only and cannot change a player's position, items or map.
+- **English and French.** The game starts in the device's language and each player can switch, so one labyrinth can mix both.
 - **Saving** by itself, every few seconds and on leaving. The start page offers to continue.
 
 Everyone finds their own copy of each item, so nobody can take things from the others.
@@ -70,7 +71,7 @@ and a disk that persists.
 
 ## Code
 
-- `shared/`: labyrinth generation and the rules (`room.js`)
+- `shared/`: labyrinth generation and the rules (`room.js`) and all texts in both languages (`lang.js`)
 - `server/`: HTTP, WebSocket and saving. The server decides movement, finds, doors and what each player has seen
 - `public/`: the game (three.js, no build step). `js/net-artifact.js` replaces the server in the artifact version
 - `npm test`: labyrinth fairness, game rules played by bots, and the server over real sockets

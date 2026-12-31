@@ -1,7 +1,8 @@
 // The first-person view: everything three.js.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T, playerName } from '../shared/game.js';
+import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T } from '../shared/game.js';
+import { playerName, t } from '../shared/lang.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
 import { ceilingTexture, floorTextures, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
 import { SHAPE_COLORS, shapePath } from './shapes.js';
@@ -323,7 +324,7 @@ export class View {
     const g = this.others.get(id);
     if (!g) return;
     if (g.userData.bubble) g.remove(g.userData.bubble);
-    const b = this.label(`${EMOTES[e].icon} ${EMOTES[e].text}`, 0.42);
+    const b = this.label(`${EMOTES[e].icon} ${t().emotes[e]}`, 0.42);
     b.position.y = 2.38;
     g.userData.bubble = b;
     g.add(b);

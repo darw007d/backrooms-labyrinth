@@ -14,7 +14,7 @@ let html = read('public/index.html');
 html = once(html, '<html lang="en">', '<html lang="en" data-net="artifact">');
 html = html.replace(/<script type="importmap">.*?<\/script>\n/, '').replace(/<(meta name="(apple-)?mobile[^"]*"|link rel="(manifest|apple-touch-icon|icon)")[^>]*>\n/g, '');
 html = once(html, '</title>', `</title>
-<meta name="claude:search" content="A first-person, multiplayer labyrinth game for kids inspired by the Backrooms: explore humming yellow halls together, fill in the map, find keys, parchments and secret doors, and meet silly monsters that startle but never hurt. 3D maze, touch controls for tablets.">`);
+<meta name="claude:search" content="A first-person, multiplayer labyrinth game for kids inspired by the Backrooms: explore humming yellow halls together, fill in the map, find keys, parchments and secret doors, and meet silly monsters that startle but never hurt. 3D maze, touch controls for tablets, in English and French.">`);
 put('index.html', html);
 put('style.css', read('public/style.css'));
 for (const f of readdirSync(join(root, 'public/js'))) {
