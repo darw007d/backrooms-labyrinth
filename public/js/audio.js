@@ -74,7 +74,21 @@ export const sounds = {
   zone: () => [392, 587].forEach((f, i) => note(f, f, 0.9, { at: i * 0.2, gain: 0.12 })),
   emote: () => note(600, 900, 0.14, { type: 'triangle', gain: 0.12 }),
   giggle: (pan = 0) => { for (let i = 0; i < 6; i++) note(720 - i * 35 + Math.random() * 60, 560 - i * 30, 0.1, { type: 'triangle', at: i * 0.12, pan, gain: 0.16 }); },
-  boo: () => { note(110, 330, 0.5, { type: 'sawtooth', gain: 0.3 }); note(165, 495, 0.5, { type: 'square', gain: 0.12 }); noise(0.4, { freq: 1200, gain: 0.3 }); },
+  // Startling through suddenness and pitch, not through volume: about as loud as finding a key.
+  sting: (pan = 0) => {
+    [[880, 610], [932, 640], [1319, 880]].forEach(([a, b]) => note(a, b, 0.6, { type: 'sawtooth', gain: 0.085, pan }));
+    note(120, 42, 0.45, { gain: 0.35 });
+    noise(0.3, { freq: 2400, to: 700, gain: 0.22, pan });
+  },
+  bang: (pan = 0) => { noise(0.16, { freq: 420, to: 160, gain: 0.55, q: 0.7, pan }); note(150, 55, 0.18, { gain: 0.3, pan }); },
+  slam: (pan = 0) => { noise(0.12, { freq: 300, to: 140, gain: 0.4, q: 0.7, pan }); },
+  knock: (pan = 0) => [0, 0.22, 0.44].forEach((at) => { noise(0.07, { freq: 330, gain: 0.45, at, pan }); note(190, 120, 0.08, { gain: 0.2, at, pan }); }),
+  creak: (pan = 0) => { note(310, 520, 0.4, { type: 'sawtooth', gain: 0.04, pan }); note(520, 420, 0.2, { type: 'sawtooth', gain: 0.03, at: 0.4, pan }); },
+  zip: (pan = 0) => noise(0.22, { freq: 900, to: 3200, gain: 0.14, q: 3, pan }),
+  plop: (pan = 0) => note(330 + Math.random() * 200, 130, 0.09, { gain: 0.08, pan }),
+  snicker: (pan = 0) => { for (let i = 0; i < 5; i++) note(240 - i * 14, 170 - i * 10, 0.11, { type: 'sawtooth', at: i * 0.14, gain: 0.08, pan }); },
+  growl: (pan = 0) => { for (let i = 0; i < 9; i++) note(74 - i * 2, 58, 0.16, { type: 'sawtooth', at: i * 0.1, gain: 0.1, pan }); },
+  patter: (pan = 0) => { for (let i = 0; i < 10; i++) noise(0.05, { freq: 420, gain: 0.3, at: i * 0.075, pan }); },
   hello: (pan = 0) => { note(400, 620, 0.16, { type: 'triangle', pan }); note(620, 480, 0.25, { type: 'triangle', at: 0.18, pan }); },
   tiptoe: () => { for (let i = 0; i < 5; i++) noise(0.08, { freq: 200, gain: 0.3, at: i * 0.42, pan: i % 2 ? 0.4 : -0.4 }); },
   squeak: (pan = 0) => { for (let i = 0; i < 9; i++) note(1100, 1700, 0.07, { at: i * 0.16, gain: 0.09, pan }); },

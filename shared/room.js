@@ -5,14 +5,21 @@ import {
 import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from './world.js';
 
 const DOOR_OPEN_MS = 20_000;
-const SCARE_GAP = { cozy: [70, 120], spooky: [45, 85], extra: [25, 50] }; // seconds
+// Seconds between surprises: a wide range, so that nobody can feel the next one coming.
+const SCARE_GAP = { cozy: [40, 95], spooky: [15, 70], extra: [8, 40] };
+const SCARE_ENCORE = { cozy: 0, spooky: 0.15, extra: 0.3 }; // the chance that another follows just when it seems over
+const FIRST_SCARE = { cozy: 40, spooky: 20, extra: 12 };
+// More of the same word means more of the same scare. What each one is: public/js/scares.js.
 export const SCARE_KINDS = {
-  cozy: ['peek', 'dance', 'runner'],
-  spooky: ['peek', 'dance', 'runner', 'tiptoe', 'boo'],
-  extra: ['peek', 'runner', 'tiptoe', 'boo', 'boo'],
+  cozy: ['window', 'rain', 'peek', 'dance', 'runner'],
+  spooky: ['window', 'window', 'drop', 'drop', 'corner', 'corner', 'behind', 'blackout', 'rain', 'dash', 'eyes'],
+  extra: ['window', 'window', 'drop', 'drop', 'drop', 'corner', 'corner', 'behind', 'behind', 'blackout', 'blackout', 'rain', 'dash', 'eyes'],
 };
+// These wait in the next cell until the explorer is really there.
+const AMBUSH = new Set(['window', 'drop', 'corner', 'rain']);
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const shuffled = (a) => a.map((v) => [Math.random(), v]).sort((q, r) => q[0] - r[0]).map((q) => q[1]);
 const between = ([lo, hi]) => lo + Math.random() * (hi - lo);
 const isIndex = (v, list) => Number.isInteger(v) && v >= 0 && v < list.length;
 
@@ -57,7 +64,8 @@ export class Room {
   enter(p, send, scare) {
     Object.assign(p, {
       send, scare: cleanScare(scare), moving: false, y: 0, budget: 6, movedAt: Date.now(),
-      dirty: true, corrected: 0, emoted: 0, steps: 0, nextScare: Date.now() + 40_000 * this.scareScale,
+      dirty: true, corrected: 0, emoted: 0, steps: 0,
+      nextScare: Date.now() + FIRST_SCARE[cleanScare(scare)] * 1000 * this.scareScale, ambush: null, scaredBy: [], scaredAt: [],
     });
     // A door may have shut since the last visit, but nobody can be inside a wall:
     // positions are always inside a cell, and secret doors open from the inside.
@@ -92,7 +100,7 @@ export class Room {
       case 'move': return this.move(p, m);
       case 'open': return this.open(p, m.door);
       case 'emote': return this.emote(p, m.e);
-      case 'scare': p.scare = cleanScare(m.level); return undefined;
+      case 'scare': p.scare = cleanScare(m.level); p.nextScare = Math.min(p.nextScare, Date.now() + FIRST_SCARE[p.scare] * 1000 * this.scareScale); return undefined;
       default: return undefined;
     }
   }
@@ -116,7 +124,11 @@ export class Room {
     p.x = x; p.z = z; p.yaw = yaw % (Math.PI * 2); p.moving = !!moving;
     p.y = Math.max(0, Math.min(JUMP_MAX, Number(y) || 0)); // only so that friends see the jump
     p.dirty = true;
-    if (from[0] !== to[0] || from[1] !== to[1]) { p.steps++; this.arrive(p); }
+    if (from[0] !== to[0] || from[1] !== to[1]) {
+      p.steps++;
+      this.arrive(p);
+      this.lurk(p, to[0] - from[0], to[1] - from[1]);
+    }
     this.pickUp(p);
   }
 
@@ -207,46 +219,84 @@ export class Room {
       this.world.openDoors.delete(id);
       this.broadcast({ t: 'door', id, open: false });
     }
+    // The explorer turned back before the surprise could happen: it comes soon, somewhere else.
     for (const p of this.players.values()) {
-      if (now < p.nextScare || p.steps < 6) continue;
-      this.spook(p);
-      p.nextScare = now + between(SCARE_GAP[p.scare]) * 1000 * this.scareScale;
-      p.steps = 0; // only explorers who keep moving get surprises
+      if (p.ambush && now > p.ambush.until) { p.ambush = null; p.nextScare = Math.min(p.nextScare, now + 2000); }
+    }
+  }
+
+  // Called on every step into a new cell, because surprises are for explorers who keep moving:
+  // standing still is always a safe place.
+  lurk(p, dx, dz, now = Date.now()) {
+    if (p.ambush?.cell === this.world.idx(cellOf(p.x), cellOf(p.z))) p.ambush = null;
+    if (now < p.nextScare || p.steps < 3) return;
+    const dir = heading(dx, dz);
+    const here = [cellOf(p.x), cellOf(p.z)];
+    // Never the last two again, and never close to where the last ones happened.
+    const kinds = new Set(shuffled(SCARE_KINDS[p.scare]).filter((k) => !p.scaredBy.includes(k)));
+    if (p.scaredAt.some(([x, z]) => Math.hypot(x - here[0], z - here[1]) < 3)) return;
+    for (const kind of kinds) {
+      const msg = this.spook(p, kind, dir);
+      if (!msg) continue;
+      p.scaredBy = [kind, ...p.scaredBy].slice(0, 2);
+      p.scaredAt = [here, ...p.scaredAt].slice(0, 12);
+      const encore = kind === 'eyes' || Math.random() < SCARE_ENCORE[p.scare];
+      const gap = between(encore ? [4, 9] : SCARE_GAP[p.scare]) * 1000 * this.scareScale;
+      p.nextScare = now + gap;
+      p.steps = 0;
+      if (AMBUSH.has(kind)) p.ambush = { cell: this.world.idx(...msg.path[0]), until: now + 7000 };
+      return;
     }
   }
 
   // A friendly scare. It is only ever a picture and a sound: nothing here can touch
   // a position, an item or the map, so an encounter cannot cost a child anything.
-  spook(p, kind = pick(SCARE_KINDS[p.scare])) {
-    const w = this.world;
-    const cx = cellOf(p.x), cz = cellOf(p.z);
-    const walk = (dir, max) => {
-      const cells = [];
-      let x = cx, z = cz;
-      while (cells.length < max && !w.hasWall(x, z, dir.bit)) { x += dir.dx; z += dir.dz; cells.push([x, z]); }
-      return cells;
-    };
-    // Directions sorted from "in front of the player" to "behind".
-    const ahead = [...DIRS].sort((a, b) => facing(b, p.yaw) - facing(a, p.yaw));
-    const lines = ahead.map((d) => walk(d, 5));
-    let path;
-    if (kind === 'tiptoe') {
-      const behind = lines[3];
-      if (!behind.length) kind = 'peek'; else path = [behind[Math.min(1, behind.length - 1)]];
-    }
-    if (!path) {
-      const line = lines.find((l) => l.length >= 2) ?? lines.find((l) => l.length);
-      if (!line) return null;
-      if (kind === 'boo') path = [line[0]];
-      else path = [line[Math.min(kind === 'runner' ? 1 : 3, line.length - 1)]];
-      if (kind === 'runner') path = this.runAway(path[0], [cx, cz]);
-    }
-    const msg = { t: 'spook', id: ++this.spookId, kind, path, for: p.id };
+  // Returns null when this is not the place for that kind.
+  spook(p, kind, dir = heading(-Math.sin(p.yaw), -Math.cos(p.yaw))) {
+    const place = this.stage(kind, cellOf(p.x), cellOf(p.z), dir);
+    if (!place) return null;
+    const msg = { t: 'spook', id: ++this.spookId, kind, ...place, for: p.id };
     // Friends close by see it too.
     for (const q of this.players.values()) {
       if (q === p || Math.hypot(q.x - p.x, q.z - p.z) < 10 * CELL) q.send(msg);
     }
     return msg;
+  }
+
+  // Where it happens, for someone in cell (cx, cz) who walks towards `dir`. Everything starts out of
+  // sight: inside a wall, above the ceiling, round a corner, behind their back or in the dark.
+  stage(kind, cx, cz, dir) {
+    const w = this.world;
+    const open = ([x, z], d) => !w.hasWall(x, z, d.bit);
+    const go = ([x, z], d) => [x + d.dx, z + d.dz];
+    const sides = shuffled(DIRS.filter((d) => d.dx * dir.dx + d.dz * dir.dz === 0));
+    const here = [cx, cz];
+    const line = [];
+    for (let c = here; line.length < 5 && open(c, dir);) { c = go(c, dir); line.push(c); }
+    const next = line[0];
+
+    if (kind === 'window') {
+      // Straight ahead if there is a wall to walk up to, else on one side. Never in a secret door.
+      const cell = next ?? here;
+      const wall = [dir, ...(next ? sides : [])].find((d) => !open(cell, d) && !w.doorAt.has(`${w.idx(...cell)}:${d.bit}`));
+      return wall ? { path: [cell], side: wall.bit } : null;
+    }
+    if (kind === 'behind') {
+      const back = DIRS.find((d) => d.bit === dir.opp);
+      return open(here, back) ? { path: [go(here, back)] } : null;
+    }
+    if (!next) return null;
+    if (kind === 'corner') {
+      const side = sides.find((d) => open(next, d) && !w.sees(cx, cz, ...go(next, d)));
+      return side ? { path: [next, go(next, side)] } : null;
+    }
+    if (kind === 'dash') {
+      const cross = line.slice(1, 4).find((c) => sides.every((d) => open(c, d)));
+      return cross ? { path: [go(cross, sides[0]), cross, go(cross, sides[1])] } : null;
+    }
+    if (kind === 'eyes') return line.length >= 4 ? { path: [line.at(-1)] } : null;
+    if (kind === 'runner') return { path: this.runAway(next, here) };
+    return { path: [next] };
   }
 
   // A route that always leads away from the player: runners flee, they never chase.
@@ -274,7 +324,8 @@ export class Room {
   }
 }
 
-const facing = (d, yaw) => -Math.sin(yaw) * d.dx - Math.cos(yaw) * d.dz;
+// The compass direction closest to (dx, dz).
+const heading = (dx, dz) => DIRS.reduce((a, b) => (b.dx * dx + b.dz * dz > a.dx * dx + a.dz * dz ? b : a));
 
 function doorCentre(d) {
   const dir = DIRS.find((q) => q.bit === d.dir);

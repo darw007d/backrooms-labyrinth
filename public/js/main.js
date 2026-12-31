@@ -24,7 +24,7 @@ const any = (list) => Math.floor(Math.random() * list.length);
 // --- Settings ----------------------------------------------------------------
 
 const look = store.get('look', { a: any(NAME_A), b: any(NAME_B), c: any(COLORS) });
-let scare = store.get('scare', 'cozy');
+let scare = store.get('scare', 'spooky');
 
 // Fixed text: the page is written in English, and the French comes from lang.js.
 const fixed = [...document.querySelectorAll('[data-t]')].map((el) => ({ el, en: el.innerHTML }));
@@ -263,7 +263,11 @@ const handlers = {
     view.bubble(id, e);
     toast(t().says(playerName(p.look), e), EMOTES[e].icon);
   },
-  spook: (m) => playScare(view, game.me, m, () => scare),
+  spook: (m) => playScare(view, game.me, game.players.get(m.for) ?? game.me, m, () => scare, () => {
+    if (store.get('hinted', false)) return;
+    store.set('hinted', true);
+    setTimeout(() => { if (game) toast(t().scareHint, '😱', '⏸'); }, 2500);
+  }),
 };
 // Messages that arrive while the labyrinth is still being built wait their turn.
 let waiting = null;
@@ -582,6 +586,13 @@ $('share').onclick = async () => {
   } catch { /* closed the share sheet */ }
 };
 loading.catch(() => menuError(t().noLoad));
+
+// When the artifact is updated, the platform reloads every open page. Carry on in the same labyrinth.
+const hot = ARTIFACT && self.claude?.hot;
+if (hot) {
+  hot.snapshot?.(() => { ws?.room?.save(); return { session: game && session }; });
+  hot.ready?.((kept) => { if (kept?.session && !game && !ws) begin({ t: 'resume', ...kept.session }); });
+}
 
 // For automated tests in a real browser.
 window.labyrinth = { get game() { return game; }, socket: () => ws, view, keys, touch, handlers };

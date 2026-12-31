@@ -31,9 +31,9 @@ export const TEXT = {
     teddies: TEDDY_NAMES,
     emotes: EMOTES.map((e) => e.text),
     scares: {
-      cozy: ['🙂 Cozy', 'Silly monsters say hello. No jump scares.'],
-      spooky: ['👻 Spooky', 'Footsteps, dimming lights, a BOO now and then.'],
-      extra: ['😱 Extra spooky', 'Lots of surprises. Still nobody gets hurt.'],
+      cozy: ['🙂 Cozy', 'Silly monsters say hello. Nothing makes you jump.'],
+      spooky: ['👻 Spooky', 'Windows fly open, things drop from the ceiling. You will jump!'],
+      extra: ['😱 Extra spooky', 'More often, closer and darker. Still nobody gets hurt.'],
     },
     refused: {
       creations: 'That is a lot of new labyrinths! Try again in a few minutes.',
@@ -69,6 +69,7 @@ export const TEXT = {
     needKey: (s) => `A ${SHAPE_EN[s]} on the wall... A ${SHAPE_EN[s]} key would open it.`,
     percent: (v) => `${v.toFixed(1)}%`,
     copied: 'Link copied!',
+    scareHint: 'Too scary? Not scary enough? You can change it on the pause card.',
   },
   fr: {
     name: (a, b) => `${FR_B[b]} ${FR_A[a][FEMININE.has(FR_B[b]) ? 1 : 0]}`,
@@ -79,9 +80,9 @@ export const TEXT = {
       'Bulle', 'Cacahuète', 'Ziggy', 'Mochi', 'Caramel', 'Radis', 'Bonbon', 'Bretzel', 'Cacao', 'Ravioli', 'Pop-corn', 'Figue'],
     emotes: ['Coucou !', 'Par ici !', 'Regarde ça !', 'Ça fait peur !', 'Ha ha ha !'],
     scares: {
-      cozy: ['🙂 Tout doux', 'Des monstres rigolos te disent bonjour. Pas de sursauts.'],
-      spooky: ['👻 Qui fait peur', 'Des bruits de pas, des lumières qui baissent, un BOUH de temps en temps.'],
-      extra: ['😱 Qui fait très peur', 'Plein de surprises. Mais personne ne se fait mal.'],
+      cozy: ['🙂 Tout doux', 'Des monstres rigolos te disent bonjour. Rien ne te fait sursauter.'],
+      spooky: ['👻 Qui fait peur', 'Des fenêtres s’ouvrent d’un coup, des choses tombent du plafond. Tu vas sursauter !'],
+      extra: ['😱 Qui fait très peur', 'Plus souvent, plus près, plus sombre. Mais personne ne se fait mal.'],
     },
     refused: {
       creations: 'Ça fait beaucoup de nouveaux labyrinthes ! Réessaie dans quelques minutes.',
@@ -117,6 +118,7 @@ export const TEXT = {
     needKey: (s) => `${UN[s] === 'un' ? 'Un' : 'Une'} ${SHAPE_FR[s]} sur le mur... Il faut une clé ${SHAPE_FR[s]} pour ouvrir.`,
     percent: (v) => `${v.toFixed(1).replace('.', ',')} %`,
     copied: 'Lien copié !',
+    scareHint: 'Ça fait trop peur ? Pas assez ? Tu peux changer avec le bouton pause.',
   },
 };
 

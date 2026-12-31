@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../server/store.js';
-import { Room } from '../shared/room.js';
+import { Room, SCARE_KINDS } from '../shared/room.js';
 import { generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
 import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
 
@@ -125,30 +125,59 @@ test('walls, teleports and nonsense are refused', () => {
   assert.equal(a.scare, 'cozy');
 });
 
-test('friendly scares never change anything about an explorer', () => {
+test('friendly scares never change anything about an explorer, and always start out of sight', () => {
   const { room, join } = setup();
-  const a = join('extra'), b = join('cozy');
-  const state = (p) => JSON.stringify([p.x, p.z, p.yaw, p.budget, p.known.join(''), [...p.found], [...p.doors]]);
-  const before = state(a);
-  for (const kind of ['peek', 'dance', 'runner', 'tiptoe', 'boo']) {
-    for (let i = 0; i < 20; i++) {
-      a.yaw = 0;
-      const m = room.spook(a, kind);
-      assert.ok(m.path.length >= 1);
-      const away = m.path.map(([x, z]) => Math.hypot(x - cellOf(a.x), z - cellOf(a.z)));
-      assert.ok(away.every((d, k) => d >= 1 && (k === 0 || d > away[k - 1])), 'only ever moves away');
+  const a = join('extra'), w = room.world;
+  const state = () => JSON.stringify([a.x, a.z, a.yaw, a.budget, a.known.join(''), [...a.found], [...a.doors]]);
+  const happened = new Set();
+  for (let i = 0; i < w.cells.length; i += 7) {
+    const cx = i % w.size, cz = Math.floor(i / w.size);
+    Object.assign(a, { x: cellCentre(cx), z: cellCentre(cz) });
+    const before = state();
+    for (const kind of new Set(Object.values(SCARE_KINDS).flat())) {
+      for (const dir of DIRS) {
+        const m = room.spook(a, kind, dir);
+        if (!m) continue;
+        happened.add(kind);
+        for (const [x, z] of m.path) assert.ok(w.inside(x, z));
+        const [x, z] = m.path[0], back = DIRS.find((d) => d.bit === dir.opp);
+        if (kind === 'window') {
+          assert.ok(w.hasWall(x, z, m.side) && !w.doorAt.has(`${w.idx(x, z)}:${m.side}`), 'a window needs a plain wall');
+        } else assert.ok(x !== cx || z !== cz, 'never on top of anyone');
+        if (kind === 'corner') assert.ok(!w.sees(cx, cz, ...m.path[1]), 'hidden behind the corner');
+        if (kind === 'behind') assert.deepEqual([x, z], [cx + back.dx, cz + back.dz]);
+        if (kind === 'runner') assert.ok(m.path.every((c, k) => !k || Math.hypot(c[0] - cx, c[1] - cz) > Math.hypot(m.path[k - 1][0] - cx, m.path[k - 1][1] - cz)), 'only ever runs away');
+      }
     }
+    assert.equal(state(), before);
   }
-  assert.equal(JSON.stringify(JSON.parse(before)), state(a));
+  assert.deepEqual([...happened].sort(), [...new Set(Object.values(SCARE_KINDS).flat())].sort());
+});
 
-  // Timing: nothing at the start, then only for explorers who are moving; cozy never says boo.
-  a.inbox = []; b.inbox = [];
-  room.tick();
-  assert.equal(got(a, 'spook').length, 0);
-  room.tick(Date.now() + 41_000);
-  assert.equal(got(a, 'spook').length, 0, 'standing still is a safe place');
-  for (let i = 1; i < 200; i++) { b.steps = 9; room.tick(Date.now() + i * 130_000); }
-  const mine = got(b, 'spook').filter((m) => m.for === b.id);
-  assert.ok(mine.length > 150);
-  assert.ok(mine.every((m) => !['boo', 'tiptoe'].includes(m.kind)));
+test('surprises come often, at uneven moments, and do not repeat', () => {
+  for (const [level, least, most] of [['cozy', 18, 90], ['spooky', 40, 100], ['extra', 60, 180]]) {
+    const { room, join } = setup();
+    const p = join(level);
+    p.inbox = [];
+    // An hour of walking, a new cell every 1.2 seconds.
+    const start = Date.now(), scares = [];
+    let at = [cellOf(p.x), cellOf(p.z)], dir = null;
+    for (let s = 0; s < 3600; s += 1.2) {
+      const ways = DIRS.filter((d) => !room.world.hasWall(...at, d.bit));
+      const on = ways.filter((d) => d.opp !== dir?.bit);
+      const pickFrom = dir && ways.includes(dir) && Math.random() < 0.8 ? [dir] : on.length ? on : ways;
+      dir = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+      at = [at[0] + dir.dx, at[1] + dir.dz];
+      Object.assign(p, { x: cellCentre(at[0]), z: cellCentre(at[1]) });
+      p.steps++;
+      const now = start + s * 1000, before = p.inbox.length;
+      room.lurk(p, dir.dx, dir.dz, now);
+      room.tick(now);
+      for (const m of p.inbox.slice(before)) if (m.t === 'spook') scares.push({ ...m, s });
+    }
+    assert.ok(scares.length >= least && scares.length <= most, `${level}: ${scares.length} an hour`);
+    assert.ok(scares[0].s > 11, 'never right at the start');
+    assert.ok(scares.every((m, i) => !i || m.kind !== scares[i - 1].kind));
+    assert.ok(scares.every((m) => SCARE_KINDS[level].includes(m.kind)));
+  }
 });

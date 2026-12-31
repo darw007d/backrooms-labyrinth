@@ -8,7 +8,7 @@
 //
 // ArtifactSocket looks like a WebSocket, so the rest of the game cannot tell the difference.
 import { CELL, EMOTES } from '../shared/game.js';
-import { fromB64, generateWorld, toB64 } from '../shared/world.js';
+import { DIRS, fromB64, generateWorld, toB64 } from '../shared/world.js';
 import { Room, SCARE_KINDS, cleanLook } from '../shared/room.js';
 import { newPlayerKey, newWorldCode } from '../shared/codes.js';
 
@@ -121,7 +121,8 @@ export function cleanPeer(s, code, world) {
     doors: Array.isArray(s.doors) ? s.doors.filter((d) => world.doors.some((q) => q.id === d)) : [],
     emote: num(s.emote?.n) && EMOTES[s.emote.e] ? s.emote : null,
     cheer: num(s.cheer?.n) && world.items[s.cheer.item]?.kind === 'teddy' ? s.cheer : null,
-    spook: num(sp?.n) && kinds.includes(sp.kind) && Array.isArray(sp.path) && sp.path.length > 0 && sp.path.length <= 8 && sp.path.every(at) ? sp : null,
+    spook: num(sp?.n) && kinds.includes(sp.kind) && Array.isArray(sp.path) && sp.path.length > 0 && sp.path.length <= 8 && sp.path.every(at)
+      && (sp.kind !== 'window' || DIRS.some((d) => d.bit === sp.side)) && (!['corner', 'dash'].includes(sp.kind) || sp.path.length > 1) ? sp : null,
   };
 }
 
@@ -210,7 +211,7 @@ export class ArtifactSocket {
     const next = (k, v) => { this.state[k] = { n: (this.state[k]?.n ?? 0) + 1, ...v }; };
     if (msg.t === 'emote') next('emote', { e: msg.e });
     if (msg.t === 'found' && this.room.world.items[msg.item].kind === 'teddy') next('cheer', { item: msg.item });
-    if (msg.t === 'spook') next('spook', { kind: msg.kind, path: msg.path });
+    if (msg.t === 'spook') next('spook', { kind: msg.kind, path: msg.path, side: msg.side });
     if (msg.t === 'welcome') msg = { ...msg, players: [...this.friends.values()].map(({ id, look, x, z, yaw, moving }) => ({ id, look, x, z, yaw, moving })) };
     this.tell(msg);
   }
@@ -264,7 +265,7 @@ export class ArtifactSocket {
         if (news('emote')) this.tell({ t: 'emote', id, e: f.emote.e, x: f.x, z: f.z });
         if (news('cheer')) this.tell({ t: 'cheer', id, item: f.cheer.item });
         if (news('spook') && Math.hypot(f.x - this.me.x, f.z - this.me.z) < 10 * CELL) {
-          this.tell({ t: 'spook', id: f.spook.n, kind: f.spook.kind, path: f.spook.path, for: id });
+          this.tell({ t: 'spook', id: f.spook.n, kind: f.spook.kind, path: f.spook.path, side: f.spook.side, for: id });
         }
       }
     }

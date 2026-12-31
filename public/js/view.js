@@ -5,6 +5,7 @@ import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T } from '../shared/game.js'
 import { playerName, t } from '../shared/lang.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
 import { ceilingTexture, floorTextures, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
+import { makeProps } from './props.js';
 import { SHAPE_COLORS, shapePath } from './shapes.js';
 
 const VIEW = 11; // cells drawn around the player; the fog ends just before
@@ -17,6 +18,7 @@ export class View {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+    this.renderer.localClippingEnabled = true;
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.08, 60);
     this.camera.rotation.order = 'YXZ';
     this.models = {};
@@ -46,7 +48,7 @@ export class View {
       this.models[name] = g;
     };
     try {
-      await Promise.all([get('monster', 1.7), get('explorer', 1.6), get('teddy', 0.8)]);
+      await Promise.all([get('monster', 1.7), get('explorer', 1.6), get('teddy', 0.8), get('lurker', 2.1)]);
     } finally { self.createImageBitmap = createImageBitmap; }
   }
 
@@ -90,7 +92,7 @@ export class View {
     this.postMesh = inst(new THREE.BoxGeometry(WALL_T + 0.02, WALL_H, WALL_T + 0.02), this.surface({ color: '#a8976a' }), area * 2);
     this.pillarMesh = inst(new THREE.BoxGeometry(PILLAR, WALL_H, PILLAR), this.surface({ color: '#cbbd92' }), area);
     this.lampMesh = inst(new THREE.BoxGeometry(1.7, 0.06, 0.8), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: true }), area);
-    this.makeProps(inst, area);
+    this.makeFurniture(inst, area);
 
     this.doorMeshes = new Map();
     for (const d of world.doors) {
@@ -105,6 +107,7 @@ export class View {
 
     this.itemMeshes = new Map();
     for (const it of world.items) if (!found.has(it.id)) this.addItem(it);
+    this.warmUp();
   }
 
   // Free the previous labyrinth's graphics memory. An iPad that sleeps and wakes comes through
@@ -167,10 +170,10 @@ export class View {
     return t;
   }
 
-  makeProps(inst, area) {
+  makeFurniture(inst, area) {
     const mat = (color) => this.surface({ color });
-    // Each prop is a few instanced parts sharing one position.
-    this.props = [
+    // Each piece is a few instanced parts sharing one position.
+    this.furniture = [
       [ // plant
         [new THREE.CylinderGeometry(0.24, 0.17, 0.4, 10).translate(0, 0.2, 0), mat('#b5562e')],
         [new THREE.ConeGeometry(0.4, 0.95, 7).translate(0, 0.9, 0), mat('#3f8f3f')],
@@ -200,7 +203,7 @@ export class View {
       if (!used.includes(mesh)) { used.push(mesh); mesh.count = 0; }
       if (mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, m4.compose(v.set(x, y, z), rot, one));
     };
-    const all = [...this.wallMeshes, ...this.floorMeshes, this.ceilMesh, this.postMesh, this.pillarMesh, this.lampMesh, ...this.props.flat()];
+    const all = [...this.wallMeshes, ...this.floorMeshes, this.ceilMesh, this.postMesh, this.pillarMesh, this.lampMesh, ...this.furniture.flat()];
     for (const m of all) m.count = 0;
     used.push(...all);
 
@@ -224,7 +227,7 @@ export class View {
         const prop = w.prop(i);
         if (prop) {
           q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i);
-          for (const part of this.props[prop - 1]) put(part, X + 0.8, 0, Z + 0.8, q);
+          for (const part of this.furniture[prop - 1]) put(part, X + 0.8, 0, Z + 0.8, q);
         }
       }
     }
@@ -336,12 +339,14 @@ export class View {
   // An effect is a function called every frame with its age; it returns false when finished.
   addEffect(update) { this.effects.push({ age: 0, update }); }
 
-  confetti(x, y, z) {
+  puff(x, y, z) { this.confetti(x, y, z, (c, f) => c.setHSL(0.75, 0.15, 0.08 + f * 0.25)); }
+
+  confetti(x, y, z, paint = (c, f) => c.setHSL(f, 0.9, 0.62)) {
     const n = 46, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), vel = [];
     const c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       pos.set([x, y, z], i * 3);
-      c.setHSL(i / n, 0.9, 0.62).toArray(col, i * 3);
+      paint(c, i / n).toArray(col, i * 3);
       const a = Math.random() * 6.3, s = 0.6 + Math.random() * 2;
       vel.push([Math.cos(a) * s, 1 + Math.random() * 2.4, Math.sin(a) * s]);
     }
@@ -364,10 +369,55 @@ export class View {
     });
   }
 
-  addMonster(tint) {
-    const m = this.models.monster.clone();
-    m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(tint); o.material.emissive.set('#ffffff'); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.55; } });
-    this.scene.add(m);
+  // Have the graphics chip prepare everything that will jump out later.
+  warmUp() {
+    this.props ??= makeProps();
+    this.warm = new THREE.Group();
+    const clipped = this.addLurker(), silly = this.addMonster('#ffffff');
+    const planes = [0, 1, 2].map(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+    this.clip(clipped, planes);
+    this.clip(silly, planes);
+    this.warm.add(clipped, silly, this.addLurker(), this.addMonster('#ffffff'), ...Object.values(this.props).map((o) => o.clone()));
+    this.warm.traverse((o) => { if (o.material?.map) this.renderer.initTexture(o.material.map); });
+    this.scene.add(this.warm);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(this.warm); // still referenced, so what was prepared stays ready
+  }
+
+  // Take a thing out of the scene and free what was made for it alone.
+  drop(o) {
+    this.scene.remove(o);
+    o.traverse((q) => { if (q.userData.own) q.material.dispose(); });
+  }
+
+  clip(o, planes) { o.traverse((q) => { if (q.isMesh) q.material.clippingPlanes = planes; }); }
+
+  jolt(v) { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.shake = Math.max(this.shake ?? 0, v); }
+
+  addLurker() { return this.creature('lurker', '#ffffff', 0.75, 1.62); }
+  addMonster(tint) { return this.creature('monster', tint, 0.55, 1.05); }
+
+  toy(color) {
+    const o = this.props.toy.clone();
+    o.material = o.material.clone();
+    o.material.color.set(color); o.material.emissive.set(color);
+    o.userData.own = true;
+    return o;
+  }
+
+  // `face`: how high its face is, in metres.
+  creature(name, tint, glow, face) {
+    const m = this.models[name].clone();
+    m.userData.face = face;
+    m.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.color.set(tint);
+      o.material.emissive.set('#ffffff');
+      o.material.emissiveMap = o.material.map;
+      o.material.emissiveIntensity = glow;
+      o.userData.own = true;
+    });
     return m;
   }
 
@@ -378,7 +428,8 @@ export class View {
     if (!this.builtAt || this.builtAt[0] !== cx || this.builtAt[1] !== cz) this.rebuild(cx, cz);
 
     this.camera.position.set(me.x, 1.5 + me.bob + me.y, me.z);
-    this.camera.rotation.set(me.pitch, me.yaw, 0);
+    this.shake = Math.max(0, (this.shake ?? 0) - dt * 2.5);
+    this.camera.rotation.set(me.pitch + Math.sin(t * 37) * 0.03 * this.shake, me.yaw, Math.sin(t * 29) * 0.035 * this.shake);
 
     const zone = this.world.zones[this.world.idx(cx, cz)];
     const dim = this.uniforms.uDim.value;
