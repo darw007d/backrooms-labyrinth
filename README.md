@@ -1,0 +1,66 @@
+# Backrooms Labyrinth
+
+A first-person, multiplayer labyrinth for kids, inspired by the Backrooms: endless humming halls, friends somewhere
+in the same maze, and silly monsters that jump out to startle you and then run away. Nothing can hurt you.
+
+It runs in a web browser. iPad comes first (Roblox-style touch controls); computers work too.
+
+## Play at home
+
+You need [Node.js](https://nodejs.org) 22.13 or newer on one computer.
+
+```sh
+npm install
+npm start
+```
+
+The server prints two addresses. Open the "same Wi-Fi" one in Safari on each iPad (allow Node.js through the
+computer's firewall if it asks). One player taps **New labyrinth**; the others type the code it shows, or open the link.
+
+| | Touch | Keyboard and mouse |
+|---|---|---|
+| Walk / run | left thumb / push past the edge | WASD or up and down arrows / Shift |
+| Look | drag on the right | mouse, or left and right arrows |
+| Jump | arrow button | Space |
+| Open a secret door | shape button, appears at the door | E or click |
+| Big map | tap the small map | M |
+| Talk | 💬 | 1 to 5 |
+
+## What is in there
+
+- **A labyrinth of 120 × 120 cells** (480 × 480 m) with five themed districts, generated anew for every group.
+- **Eight entry points.** Each new explorer starts at the next one.
+- **A map that draws itself** as you see places. Friends show up on it where you have been too.
+- **Keys** in four shapes. A key opens every secret door with its shape, for everyone nearby, for 20 seconds.
+  Doors always open from the inside, so nobody gets locked in.
+- **Parchments** that draw a small section of the map around a secret door or a key.
+- **24 secret rooms**, each with a lost teddy.
+- **Friendly scares** at three levels, chosen by each player: Cozy (no jump scares, the default), Spooky, Extra spooky.
+  They are pictures and sounds only and cannot change a player's position, items or map.
+- **Saving** by itself, every few seconds and on leaving. The start page offers to continue.
+
+Everyone finds their own copy of each item, so nobody can take things from the others.
+
+## Children's safety
+
+- No accounts, no typed names, no free chat: names come from a word list and talking is five fixed phrases.
+- No public list of labyrinths. You get in only with a code, and wrong guesses are rate limited.
+- No analytics and nothing loaded from other sites. Stored on the server: the labyrinth, and for each explorer the
+  picked name and colour, position, map and finds.
+- The explorer code (under "For grown-ups" on the pause card) continues that explorer on another device. Keep it private.
+
+## Settings
+
+Environment variables: `PORT` (3000), `DB_FILE` (`data/labyrinth.db`), `MAX_PLAYERS` at the same time in one labyrinth (8),
+`WORLD_SIZE` for new labyrinths (120, at least 60), `TRUST_PROXY=1` when behind a reverse proxy that sets
+`X-Forwarded-For` and `X-Forwarded-Proto`.
+
+On the open internet, run it behind HTTPS. It is a single Node.js process with a SQLite file, so it needs a host with WebSockets
+and a disk that persists.
+
+## Code
+
+- `shared/`: rules and labyrinth generation, used by both sides
+- `server/`: HTTP, WebSocket, rooms and saving. The server decides movement, finds, doors and what each player has seen
+- `public/`: the game (three.js, no build step)
+- `npm test`: labyrinth fairness, game rules played by bots, and the server over real sockets

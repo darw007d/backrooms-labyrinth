@@ -1,0 +1,154 @@
+// The rules of the game, played by bots that walk the labyrinth cell by cell.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Store } from '../server/store.js';
+import { Room } from '../server/room.js';
+import { generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
+import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
+
+function setup(seed = 11) {
+  const store = new Store(':memory:');
+  store.addWorld('T', generateWorld(seed).serialize());
+  const room = new Room('T', store.getWorld('T'), store);
+  let n = 0;
+  const join = (scare = 'spooky') => {
+    const p = room.newPlayer({ a: 1, b: 2, c: 3 }, `hash${n++}`);
+    p.inbox = [];
+    room.enter(p, (m) => p.inbox.push(m), scare);
+    return p;
+  };
+  return { store, room, join };
+}
+
+function step(room, p, x, z) {
+  p.budget = 20;
+  room.move(p, { x: cellCentre(x), z: cellCentre(z), yaw: 0, moving: true });
+}
+
+function walkTo(room, p, tx, tz) {
+  const w = room.world;
+  const dist = w.distances(tx, tz);
+  let x = cellOf(p.x), z = cellOf(p.z);
+  assert.ok(dist[w.idx(x, z)] >= 0, 'target is reachable');
+  while (x !== tx || z !== tz) {
+    const d = DIRS.find((q) => !w.hasWall(x, z, q.bit) && dist[w.idx(x + q.dx, z + q.dz)] === dist[w.idx(x, z)] - 1);
+    x += d.dx; z += d.dz;
+    step(room, p, x, z);
+    assert.deepEqual([cellOf(p.x), cellOf(p.z)], [x, z]);
+  }
+}
+
+const got = (p, t) => p.inbox.filter((m) => m.t === t);
+
+test('explorers start at different entry points and only know what they saw', () => {
+  const { room, join } = setup();
+  const all = Array.from({ length: 8 }, () => join());
+  assert.equal(new Set(all.map((p) => `${p.x},${p.z}`)).size, 8);
+  assert.equal(new Set(all.map((p) => `${p.look.a},${p.look.b}`)).size, 8, 'everyone has their own name');
+  assert.equal(new Set(all.map((p) => p.look.c)).size, 8, 'and colour');
+  const count = (p) => p.known.filter((v) => v === SEEN).length;
+  const [a, b] = all;
+  const before = count(a), other = count(b);
+  assert.ok(before > 0 && before < 100);
+  const it = room.world.items.find((i) => i.kind === 'key');
+  walkTo(room, a, it.x, it.z);
+  assert.ok(count(a) > before, 'the map grows while walking');
+  assert.equal(count(b), other, "a friend's walk does not reveal my map");
+});
+
+test('parchment, key, secret door, teddy: the whole loop', () => {
+  const { room, join } = setup();
+  const a = join(), b = join();
+  const w = room.world;
+  const dist = w.distances(cellOf(a.x), cellOf(a.z));
+  const near = (list) => list.reduce((p, q) => (dist[w.idx(q.x, q.z)] < dist[w.idx(p.x, p.z)] ? q : p));
+  const door = near(w.doors);
+
+  // Without a key the door stays shut.
+  walkTo(room, a, door.x, door.z);
+  a.found.clear();
+  room.handle(a, { t: 'open', door: door.id });
+  assert.equal(got(a, 'locked').length, 1);
+  assert.equal(w.openDoors.size, 0);
+
+  const parchment = w.items.find((i) => i.kind === 'parchment' && i.tx === door.x && i.tz === door.z);
+  a.known.fill(0);
+  walkTo(room, a, parchment.x, parchment.z);
+  assert.ok(a.found.has(parchment.id));
+  assert.ok(a.known.some((v) => v === FROM_PARCHMENT));
+  assert.ok(a.doors.has(door.id));
+
+  const key = near(w.items.filter((i) => i.kind === 'key' && i.shape === door.shape));
+  walkTo(room, a, key.x, key.z);
+  assert.ok(a.found.has(key.id));
+  assert.ok(!b.found.has(key.id), 'friends still find their own copy');
+
+  // Too far away, then close enough.
+  room.handle(a, { t: 'open', door: door.id });
+  if (Math.hypot(key.x - door.x, key.z - door.z) > 2) assert.equal(w.openDoors.size, 0);
+  walkTo(room, a, door.x, door.z);
+  room.handle(a, { t: 'open', door: door.id });
+  assert.ok(w.openDoors.has(door.id));
+  assert.equal(got(b, 'door').length, 1, 'the door opens for everyone');
+
+  const teddy = w.items.find((i) => i.kind === 'teddy' && i.name === door.id);
+  walkTo(room, a, teddy.x, teddy.z);
+  assert.ok(a.found.has(teddy.id));
+  assert.equal(got(b, 'cheer').length, 1);
+
+  // The door shuts behind a, who can still get out without any key.
+  room.tick(Date.now() + 60_000);
+  assert.ok(!w.openDoors.has(door.id));
+  a.found.clear();
+  const dir = DIRS.find((d) => d.bit === door.dir);
+  walkTo(room, a, door.x + dir.dx, door.z + dir.dz);
+  room.handle(a, { t: 'open', door: door.id });
+  assert.ok(w.openDoors.has(door.id), 'nobody can be locked in');
+  walkTo(room, a, door.x, door.z);
+  room.tick(Date.now() + 60_000);
+  assert.ok(w.openDoors.has(door.id), 'a door never shuts on someone standing in it');
+});
+
+test('walls, teleports and nonsense are refused', () => {
+  const { room, join } = setup();
+  const a = join();
+  const at = [a.x, a.z];
+  const cx = cellOf(a.x), cz = cellOf(a.z);
+  for (const d of DIRS) if (room.world.hasWall(cx, cz, d.bit)) step(room, a, cx + d.dx, cz + d.dz);
+  step(room, a, cx + 5, cz);
+  step(room, a, -1, -1);
+  a.budget = 0;
+  room.move(a, { x: a.x + 1.9, z: a.z, yaw: 0 });
+  for (const m of [{ t: 'move' }, { t: 'move', x: 'a', z: null, yaw: {} }, { t: 'open', door: 'x' }, { t: 'emote', e: 99 }, { t: 'emote', e: '<b>' }, { t: 'scare', level: 7 }, {}]) room.handle(a, m);
+  assert.deepEqual([a.x, a.z], at);
+  assert.equal(got(a, 'emote').length, 0);
+  assert.equal(a.scare, 'cozy');
+});
+
+test('friendly scares never change anything about an explorer', () => {
+  const { room, join } = setup();
+  const a = join('extra'), b = join('cozy');
+  const state = (p) => JSON.stringify([p.x, p.z, p.yaw, p.budget, p.known.join(''), [...p.found], [...p.doors]]);
+  const before = state(a);
+  for (const kind of ['peek', 'dance', 'runner', 'tiptoe', 'boo']) {
+    for (let i = 0; i < 20; i++) {
+      a.yaw = 0;
+      const m = room.spook(a, kind);
+      assert.ok(m.path.length >= 1);
+      const away = m.path.map(([x, z]) => Math.hypot(x - cellOf(a.x), z - cellOf(a.z)));
+      assert.ok(away.every((d, k) => d >= 1 && (k === 0 || d > away[k - 1])), 'only ever moves away');
+    }
+  }
+  assert.equal(JSON.stringify(JSON.parse(before)), state(a));
+
+  // Timing: nothing at the start, then only for explorers who are moving; cozy never says boo.
+  a.inbox = []; b.inbox = [];
+  room.tick();
+  assert.equal(got(a, 'spook').length, 0);
+  room.tick(Date.now() + 41_000);
+  assert.equal(got(a, 'spook').length, 0, 'standing still is a safe place');
+  for (let i = 1; i < 200; i++) { b.steps = 9; room.tick(Date.now() + i * 130_000); }
+  const mine = got(b, 'spook').filter((m) => m.for === b.id);
+  assert.ok(mine.length > 150);
+  assert.ok(mine.every((m) => !['boo', 'tiptoe'].includes(m.kind)));
+});

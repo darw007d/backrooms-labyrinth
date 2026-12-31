@@ -1,0 +1,517 @@
+import {
+  CELL, COLORS, DOOR_DIST, EMOTES, EMOTE_CALL, GRAVITY, JUMP_SPEED, NAME_A, NAME_B, PLAYER_R, RUN, SCARE_LEVELS, SHAPES, TEDDY_NAMES, THEMES, WALK, playerName,
+} from '/shared/game.js';
+import { DIRS, World, cellCentre, fromB64 } from '/shared/world.js';
+import { MiniMap } from './minimap.js';
+import { View } from './view.js';
+import { Touch } from './touch.js';
+import { playScare } from './scares.js';
+import { drawShape } from './shapes.js';
+import { pauseAudio, setVolume, sounds, startAudio } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, fallback) { try { return JSON.parse(localStorage.getItem(`labyrinth:${k}`)) ?? fallback; } catch { return fallback; } },
+  set(k, v) { try { localStorage.setItem(`labyrinth:${k}`, JSON.stringify(v)); } catch { /* private window: the explorer code still works */ } },
+};
+const any = (list) => Math.floor(Math.random() * list.length);
+
+// --- Settings ----------------------------------------------------------------
+
+const look = store.get('look', { a: any(NAME_A), b: any(NAME_B), c: any(COLORS) });
+let scare = store.get('scare', 'cozy');
+const SCARE_TEXT = {
+  cozy: ['🙂 Cozy', 'Silly monsters say hello. No jump scares.'],
+  spooky: ['👻 Spooky', 'Footsteps, dimming lights, a BOO now and then.'],
+  extra: ['😱 Extra spooky', 'Lots of surprises. Still nobody gets hurt.'],
+};
+
+function drawLook() {
+  $('who-name').textContent = playerName(look);
+  $('dot').style.background = COLORS[look.c];
+  for (const [i, b] of [...$('colors').children].entries()) b.setAttribute('aria-pressed', i === look.c);
+  store.set('look', look);
+}
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.style.background = c;
+  b.setAttribute('aria-label', `Suit colour ${i + 1}`);
+  b.onclick = () => { look.c = i; drawLook(); };
+  $('colors').append(b);
+});
+$('reroll').onclick = () => { look.a = any(NAME_A); look.b = any(NAME_B); drawLook(); };
+drawLook();
+
+function drawScare() {
+  for (const box of [$('scare-menu'), $('scare-pause')]) {
+    box.replaceChildren(...SCARE_LEVELS.map((level) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', level === scare);
+      const small = document.createElement('small');
+      small.textContent = SCARE_TEXT[level][1];
+      b.append(SCARE_TEXT[level][0], small);
+      b.onclick = () => { scare = level; store.set('scare', scare); send({ t: 'scare', level }); drawScare(); };
+      return b;
+    }));
+  }
+}
+
+$('volume').value = store.get('volume', 60);
+setVolume($('volume').value / 100);
+$('volume').oninput = (e) => { store.set('volume', +e.target.value); setVolume(e.target.value / 100); };
+
+// --- Connection ----------------------------------------------------------------
+
+let ws = null;
+let session = null; // { world, key }: how to get back in after a hiccup
+let retry = 0;
+let game = null;
+
+function send(m) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); }
+
+function connect(first) {
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = sock;
+  waiting = null;
+  sock.onopen = () => { sock.send(JSON.stringify({ ...first, scare })); };
+  sock.onmessage = (e) => { if (ws === sock) receive(JSON.parse(e.data)); };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    ws = null;
+    if (game && session) {
+      $('offline').hidden = false;
+      setTimeout(() => { if (session && !ws) connect({ t: 'resume', ...session }); }, Math.min(8000, 500 * 2 ** retry++));
+    } else menuError('Cannot reach the labyrinth. Is the server running?');
+  };
+}
+
+function menuError(text) { $('menu-error').textContent = text; busy(false); }
+function busy(on) { for (const b of $('menu').querySelectorAll('button')) b.disabled = on; }
+
+function begin(first) {
+  startAudio();
+  $('menu-error').textContent = '';
+  busy(true);
+  connect(first);
+}
+$('create').onclick = () => begin({ t: 'create', look });
+$('join').onsubmit = (e) => { e.preventDefault(); begin({ t: 'join', world: $('code').value, look }); };
+$('resume').onsubmit = (e) => { e.preventDefault(); begin({ t: 'resume', world: $('r-world').value, key: $('r-key').value }); };
+
+// What this browser can continue. The copy that lasts is a cookie set by the server (see server/app.js).
+let saves = store.get('saves', []);
+async function loadSaves() {
+  try {
+    const kept = await (await fetch('/saves')).json();
+    saves = [...saves, ...kept.filter((k) => !saves.some((s) => s.world === k.world && s.key === k.key))].slice(0, 8);
+    drawSaves();
+  } catch { /* offline: use the local list */ }
+}
+function keepSave(entry) {
+  saves = [entry, ...saves.filter((s) => s.world !== entry.world || s.key !== entry.key)].slice(0, 8);
+  store.set('saves', saves);
+  fetch('/saves', { method: 'POST', body: JSON.stringify(saves) }).catch(() => {});
+}
+
+function drawSaves() {
+  $('saves').replaceChildren(...(saves.length ? [Object.assign(document.createElement('h2'), { textContent: 'Continue exploring' })] : []),
+    ...saves.map((s) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const small = document.createElement('small');
+      small.textContent = s.world;
+      const dot = document.createElement('i');
+      dot.style.background = COLORS[s.look.c];
+      b.append(dot, `▶ ${playerName(s.look)}`, small);
+      b.onclick = () => begin({ t: 'resume', world: s.world, key: s.key });
+      return b;
+    }));
+}
+
+function backToMenu(message = '') {
+  const old = ws;
+  ws = null; session = null; game = null;
+  old?.close();
+  if (document.pointerLockElement) document.exitPointerLock();
+  pauseAudio();
+  for (const id of ['hud', 'pause', 'offline', 'bigmap']) $(id).hidden = true;
+  $('menu').hidden = false;
+  busy(false);
+  drawSaves();
+  $('menu-error').textContent = message;
+}
+$('leave').onclick = () => backToMenu();
+
+// --- Messages from the server --------------------------------------------------
+
+const handlers = {
+  refused: (m) => { if (game) backToMenu(m.why); else { const s = ws; ws = null; s.close(); menuError(m.why); } },
+  kicked: () => backToMenu('This explorer was opened in another window, so it carries on there.'),
+  key: (m) => { session = { world: m.world, key: m.key }; },
+  welcome: (m) => startGame(m),
+  joined: ({ player: p }) => { addFriend(p); toast(`${playerName(p.look)} came in`, '👋'); },
+  left: ({ id }) => {
+    const p = game.players.get(id);
+    if (!p) return;
+    game.players.delete(id);
+    view.removePlayer(id);
+    drawFriends();
+    toast(`${playerName(p.look)} went home`, '🏠');
+  },
+  at: ({ p: list }) => {
+    for (const [id, x, z, yaw, moving, y] of list) {
+      const p = game.players.get(id);
+      if (p) Object.assign(p, { x, z, yaw, y, moving: !!moving });
+    }
+  },
+  pos: ({ x, z }) => { game.me.x = x; game.me.z = z; },
+  known: ({ cells, level }) => { game.map.learn(cells, level); drawBag(); },
+  noticed: ({ door }) => { game.doors.add(door); },
+  found: ({ item }) => {
+    const it = game.world.items[item];
+    game.found.add(item);
+    view.removeItem(it);
+    if (it.kind === 'key') { sounds.found(); toast(`A ${SHAPES[it.shape]} key! It opens every secret door with a ${SHAPES[it.shape]}.`, it.shape); }
+    if (it.kind === 'parchment') { sounds.parchment(); toast(`A parchment! It drew a new piece ${direction(it)} on your map.`, '📜'); }
+    if (it.kind === 'teddy') { sounds.teddy(); toast(`You found ${TEDDY_NAMES[it.name]}, a lost teddy!`, '🧸'); }
+    drawBag();
+  },
+  door: ({ id, open }) => {
+    game.world.openDoors[open ? 'add' : 'delete'](id);
+    const m = view.doorMeshes.get(id);
+    if (Math.hypot(m.position.x - game.me.x, m.position.z - game.me.z) < 10 * CELL) sounds.door();
+  },
+  locked: ({ door }) => { sounds.locked(); toast(`Locked. Somewhere there is a ${SHAPES[game.world.doors[door].shape]} key.`, '🔒', game.world.doors[door].shape); },
+  cheer: ({ id, item }) => { const p = game.players.get(id); if (p) toast(`${playerName(p.look)} found ${TEDDY_NAMES[game.world.items[item].name]}!`, '🧸'); },
+  emote: ({ id, e, x, z }) => {
+    sounds.emote();
+    const p = game.players.get(id);
+    if (!p) { toast(`You: ${EMOTES[e].text}`, EMOTES[e].icon); return; }
+    Object.assign(p, { x, z });
+    if (e === EMOTE_CALL) p.callUntil = performance.now() + 10_000;
+    view.bubble(id, e);
+    toast(`${playerName(p.look)}: ${EMOTES[e].text}`, EMOTES[e].icon);
+  },
+  spook: (m) => playScare(view, game.me, m, () => scare),
+};
+// Messages that arrive while the labyrinth is still being built wait their turn.
+let waiting = null;
+function receive(m) {
+  if (waiting && m.t !== 'kicked') waiting.push(m);
+  else if (game || ['refused', 'kicked', 'key', 'welcome'].includes(m.t)) handlers[m.t]?.(m);
+}
+
+function direction(it) {
+  const dx = it.tx - it.x, dz = it.tz - it.z;
+  const a = Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) & 7;
+  return `to the ${['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][a]}`;
+}
+
+// --- Game ------------------------------------------------------------------------
+
+const view = new View($('view'));
+const loading = view.load();
+let playing = false; // false while the pause card is up
+
+async function startGame(m) {
+  const reconnect = !!game, sock = ws;
+  waiting = [];
+  await loading;
+  if (ws !== sock) return;
+  retry = 0;
+  const world = World.deserialize(m.world);
+  m.open.forEach((id) => world.openDoors.add(id));
+  const you = m.you;
+  game = {
+    code: m.code, world, players: new Map(), found: new Set(you.found), doors: new Set(you.doors),
+    me: { id: you.id, look: you.look, x: you.x, z: you.z, yaw: you.yaw, pitch: 0, bob: 0, y: 0, vy: 0 },
+    map: new MiniMap(world, fromB64(you.known)), zone: -1, visited: new Set(),
+  };
+  game.map.recount();
+  view.setWorld(world, game.found);
+  m.players.forEach(addFriend);
+  drawFriends();
+  drawBag();
+
+  const name = playerName(you.look);
+  keepSave({ ...session, look: you.look });
+
+  $('p-world').textContent = session.world;
+  $('p-key').textContent = session.key;
+  $('menu').hidden = true;
+  $('offline').hidden = true;
+  $('hud').hidden = false;
+  if (!reconnect) {
+    $('pause-title').textContent = `Ready, ${name}?`;
+    pause();
+    $('pause').scrollTop = 0;
+  }
+  const late = waiting;
+  waiting = null;
+  late.forEach(receive);
+}
+
+function addFriend(p) { game.players.set(p.id, { ...p, callUntil: 0 }); view.addPlayer(p); drawFriends(); }
+
+function drawFriends() {
+  $('friends').replaceChildren(...[...game.players.values()].map((p) => {
+    const d = document.createElement('div'), dot = document.createElement('i');
+    dot.style.background = COLORS[p.look.c];
+    d.append(dot, playerName(p.look));
+    return d;
+  }));
+}
+
+const holds = (shape) => game.world.items.some((i) => i.kind === 'key' && i.shape === shape && game.found.has(i.id));
+
+function drawBag() {
+  $('keys').replaceChildren(...SHAPES.map((name, i) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 92;
+    const have = holds(i);
+    c.classList.toggle('missing', !have);
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', `${name} key: ${have ? 'found' : 'not found yet'}`);
+    drawShape(c.getContext('2d'), i, 46, 46, 27, have ? undefined : 'transparent', have ? '#1d1808' : '#fff');
+    return c;
+  }));
+  const teddies = game.world.items.filter((i) => i.kind === 'teddy');
+  $('teddies').textContent = `${teddies.filter((i) => game.found.has(i.id)).length} / ${teddies.length}`;
+  $('explored').textContent = `${((100 * game.map.seenCount) / game.map.total).toFixed(1)}%`;
+}
+
+function shapeIcon(shape, size = 44) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size * 2;
+  c.style.width = c.style.height = `${size}px`;
+  drawShape(c.getContext('2d'), shape, size, size, size * 0.72);
+  return c;
+}
+
+// Every message leads with a picture (an emoji, or a key shape by number) for those who don't read yet.
+function toast(text, ...icons) {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.append(...icons.map((i) => {
+    if (typeof i === 'number') return shapeIcon(i);
+    return Object.assign(document.createElement('b'), { textContent: i });
+  }), text);
+  $('toasts').append(d);
+  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  setTimeout(() => d.remove(), 5000);
+}
+
+// --- Controls ---------------------------------------------------------------------
+
+const keys = new Set();
+const jump = () => { if (playing && game.me.y === 0) { game.me.vy = JUMP_SPEED; sounds.jump(); } };
+const toggleMap = () => { if (playing) $('bigmap').hidden = !$('bigmap').hidden; };
+
+// Buttons for thumbs. pointerdown, not click: it answers at once, also while other fingers are down.
+const press = (id, f) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); f(); });
+press('jump', jump);
+press('use', () => useDoor());
+press('map-btn', toggleMap);
+press('pause-btn', () => pause());
+press('talk', () => { $('emotes').hidden = !$('emotes').hidden; });
+$('map-close').onclick = toggleMap;
+EMOTES.forEach(({ icon, text }, e) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'round';
+  b.textContent = icon;
+  b.setAttribute('aria-label', text);
+  b.addEventListener('pointerdown', (ev) => { ev.preventDefault(); send({ t: 'emote', e }); $('emotes').hidden = true; });
+  $('emotes').append(b);
+});
+
+// Show the controls that match what is being used right now.
+const useTouch = (on) => document.body.classList.toggle('by-touch', on);
+const byTouch = () => document.body.classList.contains('by-touch');
+useTouch(matchMedia('(pointer: coarse)').matches);
+addEventListener('pointerdown', (e) => useTouch(e.pointerType === 'touch'), true);
+
+const turn = (dx, dy, k) => {
+  game.me.yaw -= dx * k;
+  game.me.pitch = Math.max(-1.2, Math.min(1.2, game.me.pitch - dy * k));
+};
+const touch = new Touch($('view'), { active: () => playing, onLook: (dx, dy) => turn(dx, dy, 0.0055) });
+
+// event.code is the position of the key, so WASD is ZQSD on a French keyboard.
+addEventListener('keydown', (e) => {
+  if (!game || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && playing) { pause(); return; }
+  if (!playing) return;
+  if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  useTouch(false);
+  keys.add(e.code);
+  if (e.code === 'KeyE' || e.code === 'Enter') useDoor();
+  if (e.code === 'Space') jump();
+  if (e.code === 'KeyM' || e.key.toLowerCase() === 'm') toggleMap();
+  const n = /^(Digit|Numpad)([1-5])$/.exec(e.code);
+  if (n) send({ t: 'emote', e: n[2] - 1 });
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); if (playing && !byTouch()) pause(); });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); if (playing) pause(); pauseAudio(); return; }
+  // After a sleep the old connection may be dead without saying so: get a fresh one.
+  if (game && session && Date.now() - hiddenAt > 15_000) { const old = ws; connect({ t: 'resume', ...session }); old?.close(); }
+});
+
+const lock = () => { try { Promise.resolve($('view').requestPointerLock()).catch(() => {}); } catch { /* arrows and dragging still work */ } };
+let locked = false;
+document.addEventListener('pointerlockchange', () => {
+  const was = locked;
+  locked = document.pointerLockElement === $('view');
+  if (was && !locked && playing) pause();
+});
+let dragging = false;
+$('view').addEventListener('pointerdown', (e) => { $('emotes').hidden = true; if (!playing || e.pointerType === 'touch') return; if (locked) useDoor(); else { dragging = true; lock(); } });
+addEventListener('pointerup', () => { dragging = false; });
+addEventListener('pointermove', (e) => {
+  if (!playing || e.pointerType === 'touch' || !(locked || dragging)) return;
+  // Some browsers report one huge jump when the pointer is captured.
+  if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
+  turn(e.movementX, e.movementY, 0.0024);
+});
+
+function pause() {
+  playing = false;
+  keys.clear();
+  dragging = false;
+  touch.reset();
+  $('emotes').hidden = true;
+  $('bigmap').hidden = true;
+  $('pause').hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  $('play').focus();
+}
+$('play').onclick = () => { $('pause').hidden = true; playing = true; $('play').blur(); startAudio(); if (!byTouch()) lock(); };
+
+function doorInReach() {
+  const { me, world } = game;
+  let best = null, bestD = DOOR_DIST;
+  for (const d of world.doors) {
+    if (world.openDoors.has(d.id)) continue;
+    const dir = DIRS.find((q) => q.bit === d.dir);
+    const dist = Math.hypot(cellCentre(d.x) + dir.dx * CELL / 2 - me.x, cellCentre(d.z) + dir.dz * CELL / 2 - me.z);
+    if (dist < bestD) { best = d; bestD = dist; }
+  }
+  if (!best) return null;
+  // Only through its own two cells, not from behind a neighbouring wall.
+  const cx = Math.floor(me.x / CELL), cz = Math.floor(me.z / CELL);
+  const inside = world.roomOf.get(world.idx(cx, cz)) === best.id;
+  if (!inside && (cx !== best.x || cz !== best.z)) return null;
+  return { door: best, inside };
+}
+function useDoor() { const r = doorInReach(); if (r) send({ t: 'open', door: r.door.id }); }
+
+// --- Every frame --------------------------------------------------------------------
+
+let last = performance.now(), sentAt = 0, sent = '', stepped = 0, mapAt = 0;
+
+function walk(dt) {
+  const { me, world } = game;
+  const on = (...codes) => codes.some((c) => keys.has(c));
+  if (on('ArrowLeft')) me.yaw += 2.3 * dt;
+  if (on('ArrowRight')) me.yaw -= 2.3 * dt;
+  if (me.vy || me.y) {
+    me.y += me.vy * dt; me.vy -= GRAVITY * dt;
+    if (me.y <= 0) me.y = me.vy = 0;
+  }
+  let f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD') - on('KeyA');
+  let speed = on('ShiftLeft', 'ShiftRight') ? RUN : WALK;
+  if (touch.stick) { f = touch.y; r = touch.x; speed = touch.run ? RUN : WALK * Math.min(1, Math.hypot(f, r) + 0.15); }
+  me.moving = !!(f || r);
+  if (!me.moving) { me.bob *= 0.8; return; }
+  const len = Math.hypot(f, r);
+  f /= len; r /= len;
+  const vx = -Math.sin(me.yaw) * f + Math.cos(me.yaw) * r, vz = -Math.cos(me.yaw) * f - Math.sin(me.yaw) * r;
+  const total = speed * dt, steps = Math.ceil(total / 0.25);
+  for (let i = 0; i < steps; i++) [me.x, me.z] = world.collide(me.x + (vx * total) / steps, me.z + (vz * total) / steps, PLAYER_R);
+  stepped += total;
+  me.bob = Math.sin(stepped * 3.6) * 0.035;
+  if (Math.floor(stepped / 1.75) !== Math.floor((stepped - total) / 1.75) && !me.y) sounds.step();
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!game) return;
+  const { me, world } = game;
+  me.moving = false;
+  if (playing) walk(dt);
+
+  if (now - sentAt > 90) {
+    const m = { t: 'move', x: +me.x.toFixed(3), z: +me.z.toFixed(3), yaw: +me.yaw.toFixed(3), y: +me.y.toFixed(2), moving: me.moving };
+    const s = JSON.stringify(m);
+    if (s !== sent) { send(m); sent = s; sentAt = now; }
+  }
+
+  view.frame(dt, now / 1000, me, game.players);
+
+  const zone = world.zones[world.idx(Math.floor(me.x / CELL), Math.floor(me.z / CELL))];
+  if (zone !== game.zone) {
+    if (!game.visited.has(zone) && game.zone !== -1) { sounds.zone(); toast(`Welcome to the ${THEMES[zone]}`, ['💡', '🏊', '🎈', '🌿', '🌙'][zone]); }
+    game.visited.add(zone);
+    game.zone = zone;
+    $('place').textContent = THEMES[zone];
+  }
+
+  const r = playing && doorInReach();
+  let prompt = '';
+  if (r) {
+    const shape = SHAPES[r.door.shape];
+    const can = r.inside || holds(r.door.shape);
+    prompt = can ? (byTouch() ? '' : 'Press E to open the secret door') : `A ${shape} on the wall... A ${shape} key would open it.`;
+  }
+  const useState = r ? `${r.door.shape}:${r.inside || holds(r.door.shape)}` : '';
+  if ($('use').dataset.state !== useState) {
+    $('use').dataset.state = useState;
+    $('use').hidden = !r;
+    if (r) {
+      const can = r.inside || holds(r.door.shape), c = $('use').firstElementChild.getContext('2d');
+      $('use').classList.toggle('ready', can);
+      c.clearRect(0, 0, 160, 160);
+      drawShape(c, r.door.shape, 80, 80, 48, can ? undefined : 'transparent', can ? '#1d1808' : '#fff');
+    }
+  }
+  if ($('prompt').textContent !== prompt) $('prompt').textContent = prompt;
+
+  if (now - mapAt > 50) {
+    mapAt = now;
+    game.map.draw($('minimap'), game, me.x, me.z, 15, { round: true });
+    if (!$('bigmap').hidden) {
+      const c = $('bigmap-canvas');
+      const w = Math.min(innerWidth - 60, 1500), h = innerHeight - 90;
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      game.map.drawAll(c, game);
+    }
+  }
+}
+requestAnimationFrame(frame);
+
+drawScare();
+drawSaves();
+loadSaves();
+// A link shared by a friend carries the code after the #, which browsers never send to a server's logs.
+const invited = decodeURIComponent(location.hash.slice(1));
+if (invited) { $('code').value = invited; $('join').classList.add('invited'); }
+$('share').hidden = !(navigator.share || navigator.clipboard);
+$('share').onclick = async () => {
+  const url = `${location.origin}/#${session.world}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Backrooms Labyrinth', url });
+    else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied!'; }
+  } catch { /* closed the share sheet */ }
+};
+loading.catch(() => menuError('The labyrinth could not load. Try reloading the page.'));
+
+// For automated tests in a real browser.
+window.labyrinth = { get game() { return game; }, view, keys, touch, handlers };
