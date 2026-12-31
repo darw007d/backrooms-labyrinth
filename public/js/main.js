@@ -1,13 +1,17 @@
 import {
   CELL, COLORS, DOOR_DIST, EMOTES, EMOTE_CALL, GRAVITY, JUMP_SPEED, NAME_A, NAME_B, PLAYER_R, RUN, SCARE_LEVELS, SHAPES, TEDDY_NAMES, THEMES, WALK, playerName,
-} from '/shared/game.js';
-import { DIRS, World, cellCentre, fromB64 } from '/shared/world.js';
+} from '../shared/game.js';
+import { DIRS, World, cellCentre, fromB64 } from '../shared/world.js';
 import { MiniMap } from './minimap.js';
 import { View } from './view.js';
+import { ArtifactSocket, watchFamily } from './net-artifact.js';
 import { Touch } from './touch.js';
 import { playScare } from './scares.js';
 import { drawShape } from './shapes.js';
 import { pauseAudio, setVolume, sounds, startAudio } from './audio.js';
+
+// The same game runs from our own server, or as a claude.ai artifact (see scripts/build-artifact.js).
+const ARTIFACT = document.documentElement.dataset.net === 'artifact';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -31,6 +35,7 @@ function drawLook() {
   $('dot').style.background = COLORS[look.c];
   for (const [i, b] of [...$('colors').children].entries()) b.setAttribute('aria-pressed', i === look.c);
   store.set('look', look);
+  for (const b of document.querySelectorAll('.join-new')) b.textContent = `➕ Join as ${playerName(look)}`;
 }
 COLORS.forEach((c, i) => {
   const b = document.createElement('button');
@@ -69,10 +74,10 @@ let session = null; // { world, key }: how to get back in after a hiccup
 let retry = 0;
 let game = null;
 
-function send(m) { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); }
+function send(m) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
 
 function connect(first) {
-  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const sock = ARTIFACT ? new ArtifactSocket() : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws = sock;
   waiting = null;
   sock.onopen = () => { sock.send(JSON.stringify({ ...first, scare })); };
@@ -87,13 +92,14 @@ function connect(first) {
   };
 }
 
-function menuError(text) { $('menu-error').textContent = text; busy(false); }
+function menuError(text) { $('menu-error').textContent = text; busy(false); showFamily(); }
 function busy(on) { for (const b of $('menu').querySelectorAll('button')) b.disabled = on; }
 
 function begin(first) {
   startAudio();
   $('menu-error').textContent = '';
   busy(true);
+  stopFamily();
   connect(first);
 }
 $('create').onclick = () => begin({ t: 'create', look });
@@ -103,6 +109,7 @@ $('resume').onsubmit = (e) => { e.preventDefault(); begin({ t: 'resume', world: 
 // What this browser can continue. The copy that lasts is a cookie set by the server (see server/app.js).
 let saves = store.get('saves', []);
 async function loadSaves() {
+  if (ARTIFACT) return;
   try {
     const kept = await (await fetch('/saves')).json();
     saves = [...saves, ...kept.filter((k) => !saves.some((s) => s.world === k.world && s.key === k.key))].slice(0, 8);
@@ -112,10 +119,39 @@ async function loadSaves() {
 function keepSave(entry) {
   saves = [entry, ...saves.filter((s) => s.world !== entry.world || s.key !== entry.key)].slice(0, 8);
   store.set('saves', saves);
+  if (ARTIFACT) return;
   fetch('/saves', { method: 'POST', body: JSON.stringify(saves) }).catch(() => {});
 }
 
+// In the artifact there is nothing to type: the start page lists the family's labyrinths and explorers.
+let stopFamily = () => {};
+function showFamily() {
+  if (!ARTIFACT) return;
+  stopFamily();
+  stopFamily = watchFamily((list) => {
+    if (!list) { $('saves').textContent = 'Cannot reach the saved labyrinths. Is this browser signed in to Claude?'; return; }
+    $('saves').replaceChildren(...list.flatMap(({ code, explorers }) => {
+      const title = Object.assign(document.createElement('h2'), { textContent: code });
+      const mine = (e) => saves.some((s) => s.key === e.key);
+      const rows = explorers.sort((a, b) => mine(b) - mine(a)).map((e) => {
+        const b = document.createElement('button'), dot = document.createElement('i');
+        b.type = 'button';
+        dot.style.background = COLORS[e.look.c];
+        b.append(dot, `▶ ${playerName(e.look)}`);
+        if (e.playing) { b.disabled = true; b.append(' (playing now)'); }
+        b.onclick = () => begin({ t: 'resume', world: code, key: e.key });
+        return b;
+      });
+      const add = Object.assign(document.createElement('button'), { type: 'button', textContent: `➕ Join as ${playerName(look)}` });
+      add.className = 'join-new';
+      add.onclick = () => begin({ t: 'join', world: code, look });
+      return [title, ...rows, add];
+    }));
+  });
+}
+
 function drawSaves() {
+  if (ARTIFACT) { showFamily(); return; }
   $('saves').replaceChildren(...(saves.length ? [Object.assign(document.createElement('h2'), { textContent: 'Continue exploring' })] : []),
     ...saves.map((s) => {
       const b = document.createElement('button');
@@ -501,9 +537,10 @@ drawScare();
 drawSaves();
 loadSaves();
 // A link shared by a friend carries the code after the #, which browsers never send to a server's logs.
+for (const id of ['join', 'elsewhere', 'grown-ups', 'invite']) $(id).hidden = ARTIFACT;
 const invited = decodeURIComponent(location.hash.slice(1));
 if (invited) { $('code').value = invited; $('join').classList.add('invited'); }
-$('share').hidden = !(navigator.share || navigator.clipboard);
+$('share').hidden = ARTIFACT || !(navigator.share || navigator.clipboard);
 $('share').onclick = async () => {
   const url = `${location.origin}/#${session.world}`;
   try {
@@ -514,4 +551,4 @@ $('share').onclick = async () => {
 loading.catch(() => menuError('The labyrinth could not load. Try reloading the page.'));
 
 // For automated tests in a real browser.
-window.labyrinth = { get game() { return game; }, view, keys, touch, handlers };
+window.labyrinth = { get game() { return game; }, socket: () => ws, view, keys, touch, handlers };

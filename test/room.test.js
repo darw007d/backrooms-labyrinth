@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../server/store.js';
-import { Room } from '../server/room.js';
+import { Room } from '../shared/room.js';
 import { generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
 import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
 

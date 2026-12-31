@@ -14,6 +14,8 @@ npm install
 npm start
 ```
 
+On Windows, double-click `start-windows.bat` instead.
+
 The server prints two addresses. Open the "same Wi-Fi" one in Safari on each iPad (allow Node.js through the
 computer's firewall if it asks). One player taps **New labyrinth**; the others type the code it shows, or open the link.
 
@@ -25,6 +27,14 @@ computer's firewall if it asks). One player taps **New labyrinth**; the others t
 | Open a secret door | shape button, appears at the door | E or click |
 | Big map | tap the small map | M |
 | Talk | 💬 | 1 to 5 |
+
+## Play from a Claude artifact
+
+`npm run build:artifact` collects a version without a server in `dist/artifact`, made from the same files, to publish as
+a [Claude](https://claude.ai) artifact that declares the capabilities `room`, `db` and `ui: {claims: "all"}`. Every open
+page is one player, so several tablets can use one Claude account. The start page lists the saved labyrinths and
+explorers to tap. Players must be signed in, and anyone who can open the artifact sees that list, so keep it private.
+In this version each page runs the rules for its own explorer.
 
 ## What is in there
 
@@ -60,7 +70,7 @@ and a disk that persists.
 
 ## Code
 
-- `shared/`: rules and labyrinth generation, used by both sides
-- `server/`: HTTP, WebSocket, rooms and saving. The server decides movement, finds, doors and what each player has seen
-- `public/`: the game (three.js, no build step)
+- `shared/`: labyrinth generation and the rules (`room.js`)
+- `server/`: HTTP, WebSocket and saving. The server decides movement, finds, doors and what each player has seen
+- `public/`: the game (three.js, no build step). `js/net-artifact.js` replaces the server in the artifact version
 - `npm test`: labyrinth fairness, game rules played by bots, and the server over real sockets

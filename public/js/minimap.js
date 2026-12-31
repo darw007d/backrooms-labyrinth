@@ -1,6 +1,6 @@
 // The map only ever draws cells the server says this explorer knows.
-import { CELL, COLORS, SEEN, UNKNOWN } from '/shared/game.js';
-import { DIRS } from '/shared/world.js';
+import { CELL, COLORS, SEEN, UNKNOWN } from '../shared/game.js';
+import { DIRS } from '../shared/world.js';
 import { drawShape } from './shapes.js';
 
 const PX = 12; // pixels per cell on the hidden full-size map

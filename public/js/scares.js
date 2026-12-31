@@ -1,7 +1,7 @@
 // Friendly scares. The server picks the moment and the place; this file acts it out,
 // always at the level this explorer chose, even when the surprise was meant for a friend.
-import { CELL } from '/shared/game.js';
-import { cellCentre } from '/shared/world.js';
+import { CELL } from '../shared/game.js';
+import { cellCentre } from '../shared/world.js';
 import { sounds } from './audio.js';
 
 const TINTS = ['#ffffff', '#ffc9de', '#bfe9ff', '#d6ffc2', '#ffe0a8'];

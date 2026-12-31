@@ -7,11 +7,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Labyrinth">
-<link rel="apple-touch-icon" href="/icon-180.png">
-<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
 <title>Backrooms Labyrinth</title>
-<link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="view" aria-label="First-person view of the labyrinth"></canvas>
@@ -65,7 +65,7 @@
         <div class="row"><input id="code" placeholder="TIGER-KITE-482" autocomplete="off" spellcheck="false" maxlength="40" required><button>Join</button></div>
       </form>
       <div id="saves"></div>
-      <details>
+      <details id="elsewhere">
         <summary>Continue from another device</summary>
         <form id="resume">
           <label for="r-world">Labyrinth code</label><input id="r-world" autocomplete="off" spellcheck="false" maxlength="40" required>
@@ -88,13 +88,13 @@
       <div><kbd>↑</kbd><kbd>↓</kbd> walk &nbsp; <kbd>←</kbd><kbd>→</kbd> turn, no mouse needed</div>
       <div><kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>E</kbd> or click: secret door</div>
     </div>
-    <p>👫 Friends can join with <output id="p-world"></output></p>
+    <p id="invite">👫 Friends can join with <output id="p-world"></output></p>
     <button id="share" type="button">Send the link to a friend</button>
     <h3>How spooky?</h3>
     <div class="choices" id="scare-pause"></div>
     <label class="row">🔊 <input aria-label="Sound"  id="volume" type="range" min="0" max="100"></label>
     <p class="quiet">Everything is saved by itself, all the time.</p>
-    <details><summary>For grown-ups: continue on another device</summary>
+    <details id="grown-ups"><summary>For grown-ups: continue on another device</summary>
       <p>On the start page there, choose “Continue from another device” and type the labyrinth code and this explorer code. Keep it private: <output id="p-key"></output></p>
     </details>
     <button id="leave" type="button">Leave the labyrinth</button>
@@ -104,6 +104,6 @@
 <div id="offline" class="screen" hidden><section class="card"><h2>The lights went out for a second...</h2><p>Finding the way back in. Your exploration is saved.</p></section></div>
 
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
-<script type="module" src="/js/main.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

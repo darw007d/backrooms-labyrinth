@@ -1,14 +1,16 @@
 // The first-person view: everything three.js.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T, playerName } from '/shared/game.js';
-import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '/shared/world.js';
+import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T, playerName } from '../shared/game.js';
+import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
 import { ceilingTexture, floorTextures, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
 import { SHAPE_COLORS, shapePath } from './shapes.js';
 
 const VIEW = 11; // cells drawn around the player; the fog ends just before
 const FOG = ['#6f5f27', '#6fa3a8', '#8f5f72', '#34502a', '#1c2140'];
 const LAMPS = ['#fff6cf', '#eaffff', '#ffe6f0', '#f6ffd9', '#cdd8ff'];
+
+const modelBytes = async (name) => (await fetch(`models/${name}.glb`)).arrayBuffer();
 
 export class View {
   constructor(canvas) {
@@ -27,9 +29,12 @@ export class View {
   }
 
   async load() {
+    // Decode textures with <img>: the other way fetches blob: addresses, which an artifact page may not.
+    const { createImageBitmap } = self;
+    self.createImageBitmap = undefined;
     const loader = new GLTFLoader();
     const get = async (name, height) => {
-      const { scene } = await loader.loadAsync(`/models/${name}.glb`);
+      const { scene } = await loader.parseAsync(await modelBytes(name), '');
       const box = new THREE.Box3().setFromObject(scene);
       const k = height / (box.max.y - box.min.y);
       const g = new THREE.Group();
@@ -39,7 +44,9 @@ export class View {
       g.add(scene);
       this.models[name] = g;
     };
-    await Promise.all([get('monster', 1.7), get('explorer', 1.6), get('teddy', 0.8)]);
+    try {
+      await Promise.all([get('monster', 1.7), get('explorer', 1.6), get('teddy', 0.8)]);
+    } finally { self.createImageBitmap = createImageBitmap; }
   }
 
   resize() {

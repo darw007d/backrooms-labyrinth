@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { generateWorld } from '../shared/world.js';
 import { Store } from './store.js';
-import { Room, cleanLook } from './room.js';
-import { cleanCode, hashKey, newPlayerKey, newWorldCode } from './codes.js';
+import { Room, cleanLook } from '../shared/room.js';
+import { cleanCode, newPlayerKey, newWorldCode } from '../shared/codes.js';
+
+const hashKey = (world, key) => createHash('sha256').update(`${world}:${key}`).digest('hex');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MOUNTS = [
@@ -29,7 +31,7 @@ const HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-cache',
   // Everything comes from this server: no trackers, fonts or scripts from anywhere else.
-  'Content-Security-Policy': `default-src 'self'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}'; connect-src 'self' blob:; img-src 'self' data: blob:; frame-ancestors 'none'`,
+  'Content-Security-Policy': `default-src 'self'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}';  img-src 'self' data: blob:; frame-ancestors 'none'`,
 };
 
 const zipped = new Map(); // ETag -> compressed file

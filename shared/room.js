@@ -1,12 +1,12 @@
 // One running labyrinth: who is in it, what they know, doors and friendly scares.
 import {
   CELL, JUMP_MAX, RUN, PICKUP_DIST, DOOR_DIST, NAME_A, NAME_B, COLORS, EMOTES, SCARE_LEVELS, SEEN, FROM_PARCHMENT,
-} from '../shared/game.js';
-import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from '../shared/world.js';
+} from './game.js';
+import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from './world.js';
 
 const DOOR_OPEN_MS = 20_000;
 const SCARE_GAP = { cozy: [70, 120], spooky: [45, 85], extra: [25, 50] }; // seconds
-const SCARE_KINDS = {
+export const SCARE_KINDS = {
   cozy: ['peek', 'dance', 'runner'],
   spooky: ['peek', 'dance', 'runner', 'tiptoe', 'boo'],
   extra: ['peek', 'runner', 'tiptoe', 'boo', 'boo'],
@@ -32,6 +32,7 @@ export class Room {
     this.scareScale = scareScale;
     this.players = new Map(); // id -> player
     this.doorTimers = new Map(); // door id -> time it may shut
+    this.others = new Map(); // friends whose own browser runs their half of the game (artifact version only)
     this.spookId = 0;
   }
 
@@ -174,8 +175,14 @@ export class Room {
     // No key needed from the inside: nobody can ever get locked in.
     const inside = this.world.roomOf.get(this.world.idx(cellOf(p.x), cellOf(p.z))) === d.id;
     if (!inside && !this.holdsKey(p, d.shape)) { p.send({ t: 'locked', door: id }); return; }
+    this.swing(id, Date.now() + DOOR_OPEN_MS);
+  }
+
+  // Keep a door open until a time, opening it first if need be.
+  swing(id, until) {
+    this.doorTimers.set(id, until);
+    if (this.world.openDoors.has(id)) return;
     this.world.openDoors.add(id);
-    this.doorTimers.set(id, Date.now() + DOOR_OPEN_MS);
     this.broadcast({ t: 'door', id, open: true });
     for (const q of this.players.values()) this.arrive(q);
   }
@@ -195,7 +202,7 @@ export class Room {
     for (const [id, at] of this.doorTimers) {
       if (now < at) continue;
       const [mx, mz] = doorCentre(this.world.doors[id]);
-      if ([...this.players.values()].some((p) => Math.hypot(p.x - mx, p.z - mz) < 3)) continue; // never shut on anyone
+      if ([...this.players.values(), ...this.others.values()].some((p) => Math.hypot(p.x - mx, p.z - mz) < 3)) continue; // never shut on anyone
       this.doorTimers.delete(id);
       this.world.openDoors.delete(id);
       this.broadcast({ t: 'door', id, open: false });
