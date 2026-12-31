@@ -1,6 +1,7 @@
 // The map only ever draws cells the server says this explorer knows.
 import { CELL, COLORS, SEEN, UNKNOWN } from '../shared/game.js';
 import { DIRS } from '../shared/world.js';
+import { isSolved } from '../shared/gates.js';
 import { drawShape } from './shapes.js';
 
 const PX = 12; // pixels per cell on the hidden full-size map
@@ -73,6 +74,20 @@ export class MiniMap {
       c.fillStyle = '#d9480f';
       c.fillRect(x - r * 1.25, y - r * 1.25, r * 2.5, r * 2.5);
       drawShape(c, d.shape, x, y, r * 0.95);
+    }
+
+    for (const g of this.world.gates) {
+      if (this.known[this.world.idx(g.x, g.z)] === UNKNOWN) continue;
+      const dir = DIRS.find((q) => q.bit === g.dir);
+      const [x, y] = at(mid(g.x) + dir.dx * CELL / 2, mid(g.z) + dir.dz * CELL / 2);
+      if (x < -20 || y < -20 || x > size + 20 || y > h + 20) continue;
+      const won = isSolved(state.found, g.id);
+      c.fillStyle = won ? '#2b8a3e' : g.kind === 'team' ? '#0b7285' : '#7048e8';
+      c.beginPath(); c.arc(x, y, r * 1.35, 0, 7); c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+      c.font = `bold ${r * 1.6}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+      c.fillText(won ? '✓' : g.kind === 'team' ? '👣' : '♪', x, y + 1);
+      c.textBaseline = 'alphabetic';
     }
 
     const now = performance.now();

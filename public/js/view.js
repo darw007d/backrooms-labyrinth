@@ -1,15 +1,18 @@
 // The first-person view: everything three.js.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CELL, COLORS, EMOTES, PILLAR, WALL_H, WALL_T } from '../shared/game.js';
+import { CELL, COLORS, EMOTES, PILLAR, PLATE_R, WALL_H, WALL_T } from '../shared/game.js';
+import { hasHat, isSolved } from '../shared/gates.js';
 import { playerName, t } from '../shared/lang.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
-import { ceilingTexture, floorTextures, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
+import { ceilingTexture, floorTextures, gateTexture, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
+import { makeHat } from './hats.js';
 import { makeProps } from './props.js';
 import { SHAPE_COLORS, shapePath } from './shapes.js';
 
 const VIEW = 11; // cells drawn around the player; the fog ends just before
 const FOG = ['#6f5f27', '#6fa3a8', '#8f5f72', '#34502a', '#1c2140'];
+const HEAD = 1.5; // where a hat sits on an explorer, in metres
 const LAMPS = ['#fff6cf', '#eaffff', '#ffe6f0', '#f6ffd9', '#cdd8ff'];
 
 const modelBytes = async (name) => (await fetch(`models/${name}.glb`)).arrayBuffer();
@@ -105,9 +108,92 @@ export class View {
       this.doorMeshes.set(d.id, m);
     }
 
+    this.makeGates(wallGeo);
+    this.self = null;
+    this.selfie = null;
+    this.hatMeshes = new Map();
+    for (const g of world.gates) if (isSolved(found, g.id) && !hasHat(found, g.id)) this.showHat(g);
+
     this.itemMeshes = new Map();
     for (const it of world.items) if (!found.has(it.id)) this.addItem(it);
     this.warmUp();
+  }
+
+  makeGates(wallGeo) {
+    const w = this.world;
+    this.gateMaps ??= { team: gateTexture('team'), puzzle: gateTexture('puzzle') };
+    const plateGeo = new THREE.CylinderGeometry(PLATE_R, PLATE_R + 0.08, 0.07, 28), dotGeo = new THREE.CircleGeometry(0.13, 12).rotateX(-Math.PI / 2);
+    const dotMat = new THREE.MeshBasicMaterial({ color: '#66d9e8', fog: true });
+    const feet = labelTexture((c, W, H) => { c.font = '90px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('👣', W / 2, H / 2 + 6); }, 128, 128);
+    this.gateMeshes = new Map();
+    for (const g of w.gates) {
+      const dir = DIRS.find((q) => q.bit === g.dir);
+      const x = cellCentre(g.x) + dir.dx * CELL / 2, z = cellCentre(g.z) + dir.dz * CELL / 2;
+      const door = new THREE.Mesh(wallGeo, new THREE.MeshLambertMaterial({ map: this.gateMaps[g.kind], emissive: '#ffffff', emissiveMap: this.gateMaps[g.kind], emissiveIntensity: 0.35 }));
+      door.position.set(x, WALL_H / 2, z);
+      if (dir.dx) door.rotation.y = Math.PI / 2;
+      door.userData = { down: w.openGates.has(g.id) ? 1 : 0, plate: null };
+      this.scene.add(door);
+      this.gateMeshes.set(g.id, door);
+      if (g.kind !== 'team') continue;
+      // The plate, its footprints, and a dotted line that shows which door it belongs to.
+      const px = cellCentre(g.px), pz = cellCentre(g.pz), plate = new THREE.Group();
+      const disc = new THREE.Mesh(plateGeo, new THREE.MeshLambertMaterial({ color: '#22b8cf', emissive: '#22b8cf', emissiveIntensity: 0.4 }));
+      const print = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: feet, transparent: true }));
+      print.position.y = 0.045;
+      disc.add(print);
+      disc.position.set(px, 0.03, pz);
+      plate.add(disc);
+      const way = [[px, pz], [cellCentre(g.x), cellCentre(g.z)], [x, z]];
+      for (let k = 0; k < 2; k++) {
+        const len = Math.hypot(way[k + 1][0] - way[k][0], way[k + 1][1] - way[k][1]);
+        for (let s = k ? 0.6 : PLATE_R + 0.5; s < len; s += 0.6) {
+          const dot = new THREE.Mesh(dotGeo, dotMat);
+          dot.position.set(way[k][0] + ((way[k + 1][0] - way[k][0]) * s) / len, 0.015, way[k][1] + ((way[k + 1][1] - way[k][1]) * s) / len);
+          plate.add(dot);
+        }
+      }
+      plate.userData = { disc, x: px, z: pz };
+      door.userData.plate = plate;
+      this.scene.add(plate);
+    }
+  }
+
+  // The hat behind a door that has been won.
+  showHat(g) {
+    if (this.hatMeshes.has(g.id)) return;
+    const holder = new THREE.Group(), hat = makeHat(g.id);
+    hat.scale.setScalar(1.5);
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.4, depthWrite: false }));
+    glow.position.y = 0.02;
+    holder.add(hat, glow);
+    holder.position.set(cellCentre(g.bx), 0, cellCentre(g.bz));
+    holder.userData = { spin: hat, lift: 0.95 };
+    this.scene.add(holder);
+    this.hatMeshes.set(g.id, holder);
+  }
+
+  hideHat(id) {
+    const h = this.hatMeshes.get(id);
+    if (!h) return;
+    this.hatMeshes.delete(id);
+    this.scene.remove(h);
+    this.confetti(h.position.x, 1.1, h.position.z);
+  }
+
+  // A friendly monster hops onto the plate and holds the door for someone who is alone.
+  helper(g, seconds) {
+    const m = this.addMonster('#ffffff'), x = cellCentre(g.px), z = cellCentre(g.pz);
+    m.position.set(x, -2, z);
+    this.scene.add(m);
+    this.addEffect((age) => {
+      m.position.y = Math.min(0.06, -1.9 + age * 5) + Math.abs(Math.sin(age * 5)) * 0.25;
+      m.rotation.y = Math.atan2(cellCentre(g.x) - x, cellCentre(g.z) - z) + Math.sin(age * 2.5) * 0.4;
+      if (age < seconds) return true;
+      this.confetti(x, 1, z);
+      this.drop(m);
+      return false;
+    });
   }
 
   // Free the previous labyrinth's graphics memory. An iPad that sleeps and wakes comes through
@@ -215,7 +301,7 @@ export class View {
         const X = x * CELL, Z = z * CELL, mx = X + CELL / 2, mz = Z + CELL / 2;
         put(this.floorMeshes[zone], mx, 0, mz);
         put(this.ceilMesh, mx, WALL_H, mz);
-        const solid = (bit) => (c & bit) && !w.doorAt.has(`${i}:${bit}`);
+        const solid = (bit) => (c & bit) && !w.doorAt.has(`${i}:${bit}`) && !w.gateAt.has(`${i}:${bit}`);
         if (solid(N)) put(this.wallMeshes[zone], mx, WALL_H / 2, Z);
         if (solid(W)) put(this.wallMeshes[zone], X, WALL_H / 2, mz, turn);
         if (z === w.size - 1 && solid(S)) put(this.wallMeshes[zone], mx, WALL_H / 2, Z + CELL);
@@ -284,16 +370,85 @@ export class View {
     this.confetti(h.position.x, 1.1, h.position.z);
   }
 
-  addPlayer(p) {
-    const g = new THREE.Group();
-    const body = this.models.explorer.clone();
-    body.rotation.y = Math.PI; // models face +z, yaw 0 looks along -z
-    body.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(COLORS[p.look.c]); } });
+  avatar(p) {
+    const g = new THREE.Group(), body = new THREE.Group(), model = this.models.explorer.clone();
+    model.rotation.y = Math.PI; // models face +z, yaw 0 looks along -z
+    model.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(COLORS[p.look.c]); } });
+    body.add(model);
     g.add(body);
+    g.userData = { body, phase: 0, bubble: null, hat: null, dance: null };
+    this.wear(g, p.hat ?? -1);
+    return g;
+  }
+
+  wear(g, id) {
+    const u = g.userData;
+    if (u.hat) u.body.remove(u.hat);
+    u.hat = null;
+    if (id < 0) return;
+    u.hat = makeHat(id);
+    u.hat.position.y = HEAD;
+    u.hat.rotation.y = Math.PI;
+    u.body.add(u.hat);
+  }
+
+  startDance(g, d) { if (g) g.userData.dance = { d, age: 0 }; }
+
+  // Bobbing along while walking, or one of four dances.
+  animate(g, dt, moving) {
+    const u = g.userData, b = u.body;
+    b.position.y = b.rotation.x = b.rotation.y = b.rotation.z = 0;
+    if (u.hat) { const p = u.hat.getObjectByName('propeller'); if (p) p.rotation.y += dt * 9; }
+    if (u.dance) {
+      const a = (u.dance.age += dt), left = 3.2 - a;
+      if (left <= 0) { u.dance = null; return; }
+      const hop = Math.abs(Math.sin(a * 7));
+      if (u.dance.d === 0) { b.position.y = hop * 0.45; b.rotation.z = Math.sin(a * 7) * 0.12; }
+      if (u.dance.d === 1) { b.rotation.y = a * 9.8; b.position.y = hop * 0.08; }
+      if (u.dance.d === 2) { b.rotation.z = Math.sin(a * 9) * 0.3; b.rotation.y = Math.sin(a * 4.5) * 0.7; b.position.y = hop * 0.1; }
+      if (u.dance.d === 3) { const f = (a % 1.07) / 1.07; b.rotation.x = -f * Math.PI * 2; b.position.y = Math.sin(f * Math.PI) * 0.9 + 0.8 * Math.sin(f * Math.PI); }
+      return;
+    }
+    if (moving) {
+      u.phase += dt * 11;
+      b.position.y = Math.abs(Math.sin(u.phase)) * 0.09;
+      b.rotation.z = Math.sin(u.phase) * 0.07;
+    }
+  }
+
+  // Swing the camera round to look at the explorer. Returns false where there is no room for it.
+  startSelfie(me, hat) {
+    const c = [Math.floor(me.x / CELL), Math.floor(me.z / CELL)];
+    let best = null;
+    for (let k = 0; k < 8; k++) {
+      const a = me.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 4), dx = -Math.sin(a), dz = -Math.cos(a);
+      let r = 0;
+      while (r < 2.6) {
+        const x = me.x + dx * (r + 0.1), z = me.z + dz * (r + 0.1), [fx, fz] = this.world.collide(x, z, 0.25);
+        if (!this.world.canStep(...c, Math.floor(x / CELL), Math.floor(z / CELL)) || Math.hypot(fx - x, fz - z) > 0.02) break;
+        r += 0.1;
+      }
+      if (!best || r > best.r + 0.3) best = { r, dx, dz };
+    }
+    if (best.r < 1.2) return false;
+    this.selfie = best;
+    this.self = this.avatar({ look: me.look, hat });
+    this.self.position.set(me.x, 0, me.z);
+    this.self.rotation.y = Math.atan2(-best.dx, -best.dz);
+    this.scene.add(this.self);
+    return true;
+  }
+
+  stopSelfie() {
+    if (this.self) this.scene.remove(this.self);
+    this.self = this.selfie = null;
+  }
+
+  addPlayer(p) {
+    const g = this.avatar(p);
     const tag = this.label(playerName(p.look), 0.32);
     tag.position.y = 1.95;
     g.add(tag);
-    g.userData = { body, phase: 0, bubble: null };
     g.position.set(p.x, 0, p.z);
     g.rotation.y = p.yaw;
     this.scene.add(g);
@@ -431,6 +586,13 @@ export class View {
     this.shake = Math.max(0, (this.shake ?? 0) - dt * 2.5);
     this.camera.rotation.set(me.pitch + Math.sin(t * 37) * 0.03 * this.shake, me.yaw, Math.sin(t * 29) * 0.035 * this.shake);
 
+    if (this.selfie) {
+      const { r, dx, dz } = this.selfie;
+      this.camera.position.set(me.x + dx * r, 1.45, me.z + dz * r);
+      this.camera.lookAt(me.x, 1.05, me.z);
+      this.animate(this.self, dt, false);
+    }
+
     const zone = this.world.zones[this.world.idx(cx, cz)];
     const dim = this.uniforms.uDim.value;
     const k = 1 - Math.exp(-dt * 1.5);
@@ -449,7 +611,21 @@ export class View {
       m.position.y = WALL_H / 2 - u.down * (WALL_H + 0.02);
       m.visible = u.down < 1 && Math.abs(m.position.x - me.x) < VIEW * CELL && Math.abs(m.position.z - me.z) < VIEW * CELL;
     }
-    for (const h of this.itemMeshes.values()) {
+    for (const [id, m] of this.gateMeshes) {
+      const near = Math.abs(m.position.x - me.x) < VIEW * CELL && Math.abs(m.position.z - me.z) < VIEW * CELL;
+      const u = m.userData, goal = this.world.openGates.has(id) ? 1 : 0;
+      u.down += Math.sign(goal - u.down) * Math.min(Math.abs(goal - u.down), dt / 0.6);
+      m.position.y = WALL_H / 2 - u.down * (WALL_H + 0.02);
+      m.visible = near && u.down < 1;
+      if (!u.plate) continue;
+      u.plate.visible = near;
+      if (!near) continue;
+      const { disc, x, z } = u.plate.userData;
+      const on = [me, ...players.values()].some((p) => Math.hypot(p.x - x, p.z - z) < PLATE_R);
+      disc.position.y = on ? -0.005 : 0.03;
+      disc.material.emissiveIntensity = on ? 1 : 0.35 + Math.sin(t * 3) * 0.15;
+    }
+    for (const h of [...this.itemMeshes.values(), ...this.hatMeshes.values()]) {
       h.visible = Math.abs(h.position.x - me.x) < VIEW * CELL && Math.abs(h.position.z - me.z) < VIEW * CELL;
       if (!h.visible) continue;
       h.userData.spin.rotation.y = t * 1.3;
@@ -464,10 +640,10 @@ export class View {
       g.position.z += (p.z - g.position.z) * s;
       g.rotation.y += Math.atan2(Math.sin(p.yaw - g.rotation.y), Math.cos(p.yaw - g.rotation.y)) * s;
       const u = g.userData;
-      if (p.moving) u.phase += dt * 11;
+      if (p.moving) u.dance = null;
       g.position.y += ((p.y ?? 0) - g.position.y) * s;
-      u.body.position.y = p.moving ? Math.abs(Math.sin(u.phase)) * 0.09 : 0;
-      u.body.rotation.z = p.moving ? Math.sin(u.phase) * 0.07 : 0;
+      this.animate(g, dt, p.moving);
+      g.visible = Math.hypot(g.position.x - me.x, g.position.z - me.z) > 0.55; // never look out from inside a friend
     }
     this.effects = this.effects.filter((e) => { e.age += dt; return e.update(e.age, dt); });
     this.renderer.render(this.scene, this.camera);

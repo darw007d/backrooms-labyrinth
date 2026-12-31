@@ -71,6 +71,8 @@ export const sounds = {
   teddy: () => [523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => note(f, f, 0.32, { type: 'triangle', at: i * 0.12 })),
   door: () => { noise(1.4, { freq: 140, to: 70, gain: 0.5 }); note(330, 494, 0.5, { at: 0.9 }); },
   locked: () => { note(180, 150, 0.15, { type: 'square', gain: 0.07 }); note(150, 120, 0.2, { type: 'square', gain: 0.07, at: 0.16 }); },
+  pad: (i) => { const f = [523, 392, 659, 330][i]; note(f, f, 0.42, { type: 'triangle', gain: 0.24 }); note(f * 2, f * 2, 0.3, { gain: 0.06 }); },
+  oops: () => { note(300, 240, 0.18, { type: 'triangle', gain: 0.14 }); note(240, 200, 0.22, { type: 'triangle', gain: 0.12, at: 0.17 }); },
   zone: () => [392, 587].forEach((f, i) => note(f, f, 0.9, { at: i * 0.2, gain: 0.12 })),
   emote: () => note(600, 900, 0.14, { type: 'triangle', gain: 0.12 }),
   giggle: (pan = 0) => { for (let i = 0; i < 6; i++) note(720 - i * 35 + Math.random() * 60, 560 - i * 30, 0.1, { type: 'triangle', at: i * 0.12, pan, gain: 0.16 }); },

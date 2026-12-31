@@ -39,6 +39,10 @@ export const EMOTES = [
   { icon: '😱', text: 'That was scary!' },
   { icon: '😂', text: 'Ha ha ha!' },
 ];
+// Dances for the selfie camera.
+export const DANCES = ['🦘', '🌪️', '🪩', '🤸'];
+export const PLATE_R = 1.2; // metres: how close to its middle counts as standing on a team door's plate
+
 export const EMOTE_CALL = 1; // "Over here!" also marks the caller on friends' maps
 
 export const SCARE_LEVELS = ['cozy', 'spooky', 'extra'];

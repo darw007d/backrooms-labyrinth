@@ -1,10 +1,13 @@
 // One running labyrinth: who is in it, what they know, doors and friendly scares.
 import {
-  CELL, JUMP_MAX, RUN, PICKUP_DIST, DOOR_DIST, NAME_A, NAME_B, COLORS, EMOTES, SCARE_LEVELS, SEEN, FROM_PARCHMENT,
+  CELL, JUMP_MAX, RUN, PICKUP_DIST, DOOR_DIST, NAME_A, NAME_B, COLORS, EMOTES, SCARE_LEVELS, SEEN, FROM_PARCHMENT, DANCES, PLATE_R,
 } from './game.js';
+import { gainHat, hasHat, isSolved, markSolved, wear, wornHat } from './gates.js';
 import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from './world.js';
 
 const DOOR_OPEN_MS = 20_000;
+const HELPER_MS = 15_000; // how long the friendly monster stands on a plate
+const GATE_NEAR = 16; // metres: whoever is this close when a gate is won has won it too
 // Seconds between surprises: a wide range, so that nobody can feel the next one coming.
 const SCARE_GAP = { cozy: [40, 95], spooky: [15, 70], extra: [8, 40] };
 const SCARE_ENCORE = { cozy: 0, spooky: 0.15, extra: 0.3 }; // the chance that another follows just when it seems over
@@ -41,6 +44,9 @@ export class Room {
     this.doorTimers = new Map(); // door id -> time it may shut
     this.others = new Map(); // friends whose own browser runs their half of the game (artifact version only)
     this.spookId = 0;
+    this.gateUntil = new Map(); // gate id -> open until, after a puzzle, a handle or with a helper
+    this.gatesHeld = new Set(); // gates that friends' own rooms hold open (artifact version only)
+    this.plateSince = new Map(); // gate id -> since when somebody has been waiting on its plate
   }
 
   newPlayer(look, keyHash) {
@@ -64,14 +70,14 @@ export class Room {
   enter(p, send, scare) {
     Object.assign(p, {
       send, scare: cleanScare(scare), moving: false, y: 0, budget: 6, movedAt: Date.now(),
-      dirty: true, corrected: 0, emoted: 0, steps: 0,
+      dirty: true, corrected: 0, emoted: 0, danced: 0, steps: 0,
       nextScare: Date.now() + FIRST_SCARE[cleanScare(scare)] * 1000 * this.scareScale, ambush: null, scaredBy: [], scaredAt: [],
     });
     // A door may have shut since the last visit, but nobody can be inside a wall:
     // positions are always inside a cell, and secret doors open from the inside.
     this.players.set(p.id, p);
     send({
-      t: 'welcome', code: this.code, world: this.layout, open: [...this.world.openDoors],
+      t: 'welcome', code: this.code, world: this.layout, open: [...this.world.openDoors], gates: [...this.world.openGates],
       you: {
         id: p.id, look: p.look, x: p.x, z: p.z, yaw: p.yaw, entry: p.entry,
         known: toB64(p.known), found: [...p.found], doors: [...p.doors], scare: p.scare,
@@ -89,7 +95,7 @@ export class Room {
     this.broadcast({ t: 'left', id: p.id });
   }
 
-  publicInfo(p) { return { id: p.id, look: p.look, x: p.x, z: p.z, yaw: p.yaw, moving: p.moving }; }
+  publicInfo(p) { return { id: p.id, look: p.look, hat: wornHat(p.found), x: p.x, z: p.z, yaw: p.yaw, moving: p.moving }; }
 
   broadcast(msg, except) {
     for (const p of this.players.values()) if (p !== except) p.send(msg);
@@ -101,6 +107,10 @@ export class Room {
       case 'open': return this.open(p, m.door);
       case 'emote': return this.emote(p, m.e);
       case 'scare': p.scare = cleanScare(m.level); p.nextScare = Math.min(p.nextScare, Date.now() + FIRST_SCARE[p.scare] * 1000 * this.scareScale); return undefined;
+      case 'solve': return this.pull(p, m.gate, true);
+      case 'pull': return this.pull(p, m.gate, false);
+      case 'hat': return this.wearHat(p, m.hat);
+      case 'dance': return this.dance(p, m.d);
       default: return undefined;
     }
   }
@@ -173,6 +183,97 @@ export class Room {
       }
       if (it.kind === 'teddy') this.broadcast({ t: 'cheer', id: p.id, item: it.id }, p);
     }
+    for (const g of this.world.gates) {
+      if (g.bx !== cx || g.bz !== cz || !isSolved(p.found, g.id) || hasHat(p.found, g.id)) continue;
+      if (Math.hypot(cellCentre(cx) - p.x, cellCentre(cz) - p.z) > PICKUP_DIST) continue;
+      gainHat(p.found, g.id);
+      p.dirty = true;
+      p.send({ t: 'gothat', hat: g.id });
+      this.broadcast({ t: 'hat', id: p.id, hat: g.id });
+    }
+  }
+
+  // --- Puzzle and team doors (gates.js) ---
+
+  // Open a gate: from the dead end always, from outside after its puzzle or once won.
+  pull(p, id, puzzle) {
+    const g = this.world.gates.find((q) => q.id === id);
+    if (!g) return;
+    const [mx, mz] = doorCentre(g);
+    if (Math.hypot(mx - p.x, mz - p.z) > DOOR_DIST + 1) return;
+    const inside = cellOf(p.x) === g.bx && cellOf(p.z) === g.bz;
+    if (!inside && !isSolved(p.found, id) && !(puzzle && g.kind === 'puzzle')) return;
+    this.gateUntil.set(id, Date.now() + DOOR_OPEN_MS);
+    this.workGates();
+    this.win(g);
+  }
+
+  // Whoever is close shares the win, so a younger or slower friend is never left out.
+  win(g) {
+    const [mx, mz] = doorCentre(g);
+    for (const p of this.players.values()) {
+      if (isSolved(p.found, g.id) || Math.hypot(mx - p.x, mz - p.z) > GATE_NEAR) continue;
+      markSolved(p.found, g.id);
+      p.dirty = true;
+      p.send({ t: 'solved', gate: g.id });
+    }
+  }
+
+  // Gates that this room itself holds open, for friends' rooms to follow.
+  ownGates(now = Date.now()) { return [...this.gateUntil].filter(([, until]) => until > now).map(([id]) => id); }
+
+  workGates(now = Date.now()) {
+    const w = this.world, all = [...this.players.values(), ...this.others.values()];
+    for (const g of w.gates) {
+      const open = w.openGates.has(g.id);
+      let held = false;
+      if (g.kind === 'team') {
+        const px = cellCentre(g.px), pz = cellCentre(g.pz);
+        const on = (p) => Math.hypot(p.x - px, p.z - pz) < PLATE_R;
+        held = all.some(on);
+        // Nobody around to help, or nobody who gets it? A friendly monster takes over the plate.
+        const mine = [...this.players.values()].filter(on);
+        if (!mine.length) this.plateSince.delete(g.id);
+        else if (!this.plateSince.has(g.id)) this.plateSince.set(g.id, now);
+        else if (!(this.gateUntil.get(g.id) > now)) {
+          const friend = all.some((p) => !on(p) && Math.hypot(p.x - px, p.z - pz) < 8 * CELL);
+          if (now - this.plateSince.get(g.id) > (friend ? 20_000 : 5000)) {
+            this.gateUntil.set(g.id, now + HELPER_MS);
+            this.plateSince.set(g.id, now + HELPER_MS);
+            this.broadcast({ t: 'helper', gate: g.id, ms: HELPER_MS });
+          }
+        }
+      }
+      const until = this.gateUntil.get(g.id) ?? 0;
+      if (until && until <= now) this.gateUntil.delete(g.id);
+      held ||= until > now || this.gatesHeld.has(g.id);
+      if (held && !open) {
+        w.openGates.add(g.id);
+        this.broadcast({ t: 'gate', id: g.id, open: true });
+        for (const p of this.players.values()) this.arrive(p);
+        if (g.kind === 'puzzle') this.win(g);
+      } else if (!held && open) {
+        const [mx, mz] = doorCentre(g);
+        if (all.some((p) => Math.hypot(p.x - mx, p.z - mz) < 1.2)) continue; // never shut on anyone
+        w.openGates.delete(g.id);
+        this.broadcast({ t: 'gate', id: g.id, open: false });
+      }
+      // A team door is won when somebody gets through.
+      if (w.openGates.has(g.id) && all.some((p) => cellOf(p.x) === g.bx && cellOf(p.z) === g.bz)) this.win(g);
+    }
+  }
+
+  wearHat(p, hat) {
+    if (hat !== -1 && !hasHat(p.found, hat)) return;
+    wear(p.found, hat);
+    p.dirty = true;
+    this.broadcast({ t: 'hat', id: p.id, hat });
+  }
+
+  dance(p, d) {
+    if (!isIndex(d, DANCES) || Date.now() - p.danced < 400) return;
+    p.danced = Date.now();
+    this.broadcast({ t: 'dance', id: p.id, d }, p);
   }
 
   holdsKey(p, shape) {
@@ -219,6 +320,7 @@ export class Room {
       this.world.openDoors.delete(id);
       this.broadcast({ t: 'door', id, open: false });
     }
+    this.workGates(now);
     // The explorer turned back before the surprise could happen: it comes soon, somewhere else.
     for (const p of this.players.values()) {
       if (p.ambush && now > p.ambush.until) { p.ambush = null; p.nextScare = Math.min(p.nextScare, now + 2000); }
@@ -276,9 +378,9 @@ export class Room {
     const next = line[0];
 
     if (kind === 'window') {
-      // Straight ahead if there is a wall to walk up to, else on one side. Never in a secret door.
+      // Straight ahead if there is a wall to walk up to, else on one side. Never in a door.
       const cell = next ?? here;
-      const wall = [dir, ...(next ? sides : [])].find((d) => !open(cell, d) && !w.doorAt.has(`${w.idx(...cell)}:${d.bit}`));
+      const wall = [dir, ...(next ? sides : [])].find((d) => !open(cell, d) && !w.doorAt.has(`${w.idx(...cell)}:${d.bit}`) && !w.gateAt.has(`${w.idx(...cell)}:${d.bit}`));
       return wall ? { path: [cell], side: wall.bit } : null;
     }
     if (kind === 'behind') {

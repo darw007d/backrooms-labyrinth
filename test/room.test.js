@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../server/store.js';
 import { Room, SCARE_KINDS } from '../shared/room.js';
-import { generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
+import { World, generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
+import { isSolved } from '../shared/gates.js';
 import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
 
 function setup(seed = 11) {
@@ -180,4 +181,94 @@ test('surprises come often, at uneven moments, and do not repeat', () => {
     assert.ok(scares.every((m, i) => !i || m.kind !== scares[i - 1].kind));
     assert.ok(scares.every((m) => SCARE_KINDS[level].includes(m.kind)));
   }
+});
+
+// --- Puzzle and team doors ---
+
+const put = (p, x, z) => Object.assign(p, { x: cellCentre(x), z: cellCentre(z) });
+
+test('gates only ever add ways: shut they are the old walls, and both sides connect without them', () => {
+  for (const seed of [3, 11, 29]) {
+    const layout = generateWorld(seed).serialize(), before = JSON.stringify(layout);
+    const w = World.deserialize(layout), again = World.deserialize(JSON.parse(before));
+    assert.deepEqual(w.gates, again.gates, 'a saved labyrinth always gets the same gates');
+    assert.equal(JSON.stringify(w.serialize()), before, 'nothing about the saved layout changes');
+    assert.ok(w.gates.length >= 24);
+    const dist = w.distances(w.entries[0].x, w.entries[0].z);
+    for (const g of w.gates) {
+      assert.ok(w.hasWall(g.x, g.z, g.dir));
+      for (const [x, z] of [[g.x, g.z], [g.bx, g.bz], [g.px, g.pz]]) assert.ok(dist[w.idx(x, z)] >= 0, 'can be walked to with every gate shut');
+      assert.ok(w.canStep(g.x, g.z, g.px, g.pz));
+      w.openGates.add(g.id);
+      assert.ok(w.canStep(g.x, g.z, g.bx, g.bz) && w.canStep(g.bx, g.bz, g.x, g.z));
+      w.openGates.clear();
+    }
+  }
+});
+
+test('a puzzle door opens for everyone near, and the hat is only for those who won', () => {
+  const { room, join, store } = setup();
+  const a = join(), b = join(), far = join();
+  const g = room.world.gates.find((q) => q.kind === 'puzzle');
+  put(a, g.bx, g.bz); room.pickUp(a);
+  assert.equal(got(a, 'gothat').length, 0, 'the long way round finds no hat');
+  put(a, g.px, g.pz); put(b, g.x, g.z);
+  room.handle(b, { t: 'pull', gate: g.id });
+  room.handle(far, { t: 'solve', gate: g.id });
+  assert.ok(!room.world.openGates.has(g.id));
+  room.handle(b, { t: 'solve', gate: g.id });
+  assert.ok(room.world.openGates.has(g.id));
+  assert.equal(got(a, 'solved').length, 1, 'the friend next to it wins too');
+  assert.equal(got(far, 'solved').length, 0);
+  put(a, g.bx, g.bz); room.pickUp(a);
+  assert.deepEqual(got(a, 'gothat'), [{ t: 'gothat', hat: g.id }]);
+  assert.equal(got(b, 'hat')[0].hat, g.id);
+  room.handle(b, { t: 'hat', hat: g.id });
+  assert.equal(room.publicInfo(b).hat, -1, 'nobody wears a hat they have not found');
+  room.save();
+  assert.ok(isSolved(store.getPlayer('T', 'hash0').found, g.id));
+  assert.equal(room.publicInfo(store.getPlayer('T', 'hash0')).hat, g.id);
+  // It shuts later, never on anyone, and the handle inside always works.
+  room.tick(Date.now() + 21_000);
+  assert.ok(!room.world.openGates.has(g.id));
+  far.found.clear(); put(far, g.bx, g.bz);
+  room.handle(far, { t: 'pull', gate: g.id });
+  assert.ok(room.world.openGates.has(g.id), 'nobody is locked in');
+});
+
+test('a team door: one holds, one goes; alone, a helper comes; nobody is left behind', () => {
+  const { room, join } = setup();
+  const a = join(), b = join();
+  const g = room.world.gates.find((q) => q.kind === 'team'), open = () => room.world.openGates.has(g.id);
+  const t0 = Date.now();
+  put(b, g.x, g.z);
+  room.tick(t0);
+  assert.ok(!open());
+  room.handle(b, { t: 'solve', gate: g.id });
+  assert.ok(!open(), 'a team door has no puzzle');
+  put(a, g.px, g.pz); room.tick(t0 + 100);
+  assert.ok(open());
+  assert.equal(got(a, 'solved').length, 0, 'not won by standing there');
+  put(b, g.bx, g.bz); room.tick(t0 + 200);
+  assert.equal(got(a, 'solved').length + got(b, 'solved').length, 2, 'both win');
+  // The holder disconnects: it shuts, and b opens it from inside.
+  room.leave(a); room.tick(t0 + 300);
+  assert.ok(!open());
+  room.handle(b, { t: 'pull', gate: g.id });
+  assert.ok(open());
+  room.leave(b);
+
+  const alone = join();
+  room.gateUntil.clear();
+  put(alone, g.px, g.pz);
+  room.tick(t0 + 1000); room.tick(t0 + 5900);
+  assert.equal(got(alone, 'helper').length, 0);
+  room.tick(t0 + 6100);
+  assert.equal(got(alone, 'helper').length, 1);
+  put(alone, g.x, g.z); room.tick(t0 + 9000);
+  assert.ok(open(), 'the helper keeps holding');
+  put(alone, g.bx, g.bz); room.tick(t0 + 9100);
+  assert.equal(got(alone, 'solved').length, 1);
+  put(alone, g.x, g.z); room.tick(t0 + 22_000);
+  assert.ok(!open());
 });

@@ -97,6 +97,30 @@ body:not(.by-touch) .touch, .by-touch .mouse { display: none !important; }
 #use:active { transform: translateX(-50%) scale(.93); }
 #use canvas { width: 80px; height: 80px; display: block; margin: auto; }
 #use.ready { background: var(--accent); }
+#selfie { right: 158px; bottom: 116px; }
+#selfie-bar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; gap: 12px; }
+#selfie-bar .round { position: static; background: var(--paper); color: var(--ink); font-size: 2.1rem; }
+.selfie #hud > :not(#selfie-bar) { visibility: hidden; }
+#puzzle { background: rgb(29 24 8 / .7); }
+#puzzle .card { position: relative; width: min(440px, 92vw); align-items: center; }
+#puzzle .close { position: absolute; right: 10px; top: 10px; min-width: 48px; min-height: 48px; }
+#puzzle .dots { display: flex; gap: 10px; min-height: 26px; align-items: center; }
+#puzzle .dots i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--ink); }
+#puzzle .dots .on { background: var(--accent); }
+#puzzle .pads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(330px, 80vw, 52vh); }
+#puzzle .pads button { aspect-ratio: 1; padding: 0; border-width: 4px; border-radius: 22px; background: #fff; touch-action: none; transition: transform .1s; }
+#puzzle .pads canvas { width: 72%; display: block; margin: auto; }
+#puzzle .pads .lit { background: var(--pad); transform: scale(1.06); box-shadow: 0 0 0 6px var(--ink); }
+#puzzle.singing .pads button:not(.lit) { opacity: .6; }
+#puzzle .pads .hint { animation: hint .9s ease-in-out infinite alternate; border-color: var(--accent); }
+#puzzle.oops .pads { transform: translateX(6px) rotate(1deg); }
+#puzzle .row { min-height: 48px; font-size: 1.5rem; gap: 18px; }
+#puzzle .levels { display: flex; gap: 8px; }
+#puzzle .levels button { font-size: 1.5rem; min-width: 84px; line-height: 1.2; }
+#puzzle .levels small { display: block; font-size: .8rem; }
+#puzzle .levels [aria-pressed=true] { background: var(--ink); color: #fff; }
+@keyframes hint { to { box-shadow: 0 0 0 8px var(--pad); } }
+@media (prefers-reduced-motion: reduce) { #puzzle .pads .hint { animation: none; box-shadow: 0 0 0 8px var(--pad); } }
 #stick { position: absolute; left: 120px; top: calc(100% - 210px); width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 3px solid rgb(255 255 255 / .55); background: rgb(29 24 8 / .3); display: grid; place-items: center; }
 #stick.held { position: fixed; }
 #stick i { width: 56px; height: 56px; border-radius: 50%; background: rgb(255 255 255 / .75); }

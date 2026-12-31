@@ -1,6 +1,7 @@
 // The labyrinth: generation, (de)serialisation and grid queries.
 // Runs unchanged in Node and in the browser.
 import { CELL, WALL_T, PILLAR, SHAPES, TEDDY_NAMES } from './game.js';
+import { placeGates } from './gates.js';
 
 export const N = 1, E = 2, S = 4, W = 8;
 export const PILLAR_BIT = 16; // pillar on this cell's south-east corner
@@ -49,9 +50,21 @@ export class World {
       this.doorAt.set(`${this.idx(d.x, d.z)}:${d.dir}`, d);
       this.doorAt.set(`${this.idx(d.x + dir.dx, d.z + dir.dz)}:${dir.opp}`, d);
     }
+    this.setGates([]);
     this.roomOf = new Map();
     for (const r of rooms) {
       for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) this.roomOf.set(this.idx(x, z), r.id);
+    }
+  }
+
+  // Puzzle and team doors (gates.js).
+  setGates(gates) {
+    this.gates = gates;
+    this.openGates = new Set();
+    this.gateAt = new Map(); // "cell:bit" -> gate, from both sides
+    for (const g of gates) {
+      this.gateAt.set(`${this.idx(g.x, g.z)}:${g.dir}`, g);
+      this.gateAt.set(`${this.idx(g.bx, g.bz)}:${DIRS.find((q) => q.bit === g.dir).opp}`, g);
     }
   }
 
@@ -63,7 +76,10 @@ export class World {
     const i = this.idx(x, z);
     if (!(this.cells[i] & bit)) return false;
     const door = this.doorAt.get(`${i}:${bit}`);
-    return !(door && this.openDoors.has(door.id));
+    if (door) return !this.openDoors.has(door.id);
+    if (!this.openGates.size) return true;
+    const gate = this.gateAt.get(`${i}:${bit}`);
+    return !(gate && this.openGates.has(gate.id));
   }
 
   // Can you step from a cell to one of its 8 neighbours (or stay)?
@@ -159,7 +175,9 @@ export class World {
   }
 
   static deserialize(o) {
-    return new World({ ...o, cells: fromB64(o.cells), zones: fromB64(o.zones) });
+    const w = new World({ ...o, cells: fromB64(o.cells), zones: fromB64(o.zones) });
+    w.setGates(placeGates(w));
+    return w;
   }
 }
 

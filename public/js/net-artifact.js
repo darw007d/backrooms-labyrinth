@@ -7,9 +7,10 @@
 // Everything in "room" is absolute state with counters, because single messages may get lost.
 //
 // ArtifactSocket looks like a WebSocket, so the rest of the game cannot tell the difference.
-import { CELL, EMOTES } from '../shared/game.js';
+import { CELL, DANCES, EMOTES } from '../shared/game.js';
 import { DIRS, fromB64, generateWorld, toB64 } from '../shared/world.js';
 import { Room, SCARE_KINDS, cleanLook } from '../shared/room.js';
+import { wornHat } from '../shared/gates.js';
 import { newPlayerKey, newWorldCode } from '../shared/codes.js';
 
 const SAVE_MS = 6000;
@@ -119,6 +120,10 @@ export function cleanPeer(s, code, world) {
     x: Math.max(0, Math.min(span, s.x)), z: Math.max(0, Math.min(span, s.z)), yaw: s.yaw, y: num(s.y) ? Math.max(0, Math.min(1.2, s.y)) : 0,
     moving: !!s.moving,
     doors: Array.isArray(s.doors) ? s.doors.filter((d) => world.doors.some((q) => q.id === d)) : [],
+    // Pages opened before puzzle doors existed do not send these.
+    hat: world.gates.some((g) => g.id === s.hat) ? s.hat : -1,
+    gates: Array.isArray(s.gates) ? s.gates.filter((id) => world.gates.some((g) => g.id === id)) : [],
+    dance: num(s.dance?.n) && DANCES[s.dance.d] ? s.dance : null,
     emote: num(s.emote?.n) && EMOTES[s.emote.e] ? s.emote : null,
     cheer: num(s.cheer?.n) && world.items[s.cheer.item]?.kind === 'teddy' ? s.cheer : null,
     spook: num(sp?.n) && kinds.includes(sp.kind) && Array.isArray(sp.path) && sp.path.length > 0 && sp.path.length <= 8 && sp.path.every(at)
@@ -128,13 +133,15 @@ export function cleanPeer(s, code, world) {
 
 // --- The game ---------------------------------------------------------------------------
 
+const friendInfo = ({ id, look, hat, x, z, yaw, moving }) => ({ id, look, hat, x, z, yaw, moving });
+
 export class ArtifactSocket {
   constructor() {
     this.readyState = 1;
     this.timers = [];
     this.stops = [];
     this.friends = new Map(); // explorer id -> last clean state
-    this.state = { emote: null, cheer: null, spook: null };
+    this.state = { emote: null, cheer: null, spook: null, dance: null };
     this.mine = new Map(); // doors this explorer opened -> true while open
     setTimeout(() => this.onopen?.());
   }
@@ -146,6 +153,8 @@ export class ArtifactSocket {
     if (!this.me) { this.begin(m).catch(() => this.tell({ t: 'refused', why: 'answer' })); return; }
     const before = new Set(this.room.world.openDoors);
     this.room.handle(this.me, m);
+    // The room tells everybody else about a dance, and here that is the friends' pages.
+    if (m.t === 'dance' && DANCES[m.d]) this.state.dance = { n: (this.state.dance?.n ?? 0) + 1, d: m.d };
     if (m.t === 'open' && this.room.world.openDoors.has(m.door) && !before.has(m.door)) this.mine.set(m.door, true);
   }
 
@@ -212,7 +221,7 @@ export class ArtifactSocket {
     if (msg.t === 'emote') next('emote', { e: msg.e });
     if (msg.t === 'found' && this.room.world.items[msg.item].kind === 'teddy') next('cheer', { item: msg.item });
     if (msg.t === 'spook') next('spook', { kind: msg.kind, path: msg.path, side: msg.side });
-    if (msg.t === 'welcome') msg = { ...msg, players: [...this.friends.values()].map(({ id, look, x, z, yaw, moving }) => ({ id, look, x, z, yaw, moving })) };
+    if (msg.t === 'welcome') msg = { ...msg, players: [...this.friends.values()].map(friendInfo) };
     this.tell(msg);
   }
 
@@ -227,7 +236,7 @@ export class ArtifactSocket {
     const r = (v) => Math.round(v * 100) / 100;
     const state = {
       lab: this.code, id: me.id, since: this.since, look: me.look, x: r(me.x), z: r(me.z), y: r(me.y), yaw: r(me.yaw),
-      moving: me.moving, doors: [...this.mine.keys()], ...this.state,
+      moving: me.moving, doors: [...this.mine.keys()], gates: room.ownGates(), hat: wornHat(me.found), ...this.state,
     };
     const text = JSON.stringify(state);
     // Say it again now and then even if nothing changed, in case the last message got lost.
@@ -255,14 +264,17 @@ export class ArtifactSocket {
     const old = this.friends;
     this.friends = now;
     room.others = now;
+    room.gatesHeld = new Set([...now.values()].flatMap((f) => f.gates));
     const held = new Set([...now.values()].flatMap((f) => f.doors));
     if (this.me) {
       for (const id of old.keys()) if (!now.has(id)) this.tell({ t: 'left', id });
       for (const [id, f] of now) {
         const was = old.get(id);
-        if (!was) { this.tell({ t: 'joined', player: { id, look: f.look, x: f.x, z: f.z, yaw: f.yaw, moving: f.moving } }); continue; }
+        if (!was) { this.tell({ t: 'joined', player: friendInfo(f) }); continue; }
         const news = (k) => f[k] && f[k].n !== was[k]?.n;
         if (news('emote')) this.tell({ t: 'emote', id, e: f.emote.e, x: f.x, z: f.z });
+        if (f.hat !== was.hat) this.tell({ t: 'hat', id, hat: f.hat });
+        if (news('dance')) this.tell({ t: 'dance', id, d: f.dance.d });
         if (news('cheer')) this.tell({ t: 'cheer', id, item: f.cheer.item });
         if (news('spook') && Math.hypot(f.x - this.me.x, f.z - this.me.z) < 10 * CELL) {
           this.tell({ t: 'spook', id: f.spook.n, kind: f.spook.kind, path: f.spook.path, side: f.spook.side, for: id });

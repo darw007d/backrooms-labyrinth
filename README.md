@@ -25,6 +25,8 @@ computer's firewall if it asks). One player taps **New labyrinth**; the others t
 | Look | drag on the right | mouse, or left and right arrows |
 | Jump | arrow button | Space |
 | Open a secret door | shape button, appears at the door | E or click |
+| Puzzle or team door | button, appears at the door | E or click |
+| Selfie, dances, hats | 🤳 | C |
 | Big map | tap the small map | M |
 | Talk | 💬 | 1 to 5 |
 
@@ -45,6 +47,13 @@ In this version each page runs the rules for its own explorer.
   Doors always open from the inside, so nobody gets locked in.
 - **Parchments** that draw a small section of the map around a secret door or a key.
 - **24 secret rooms**, each with a lost teddy.
+- **32 bonus doors**, each with a hat behind it. They only open shortcuts to dead ends that can also be reached on foot, so
+  nobody needs them and nobody can be locked in. Saved labyrinths from before have them too, worked out from their walls.
+  - *Puzzle doors* sing a tune in shapes, and the player repeats it. No reading, no counting, no clock. Each player picks a
+    tune of 3, 4 or 6 notes on the spot, and after two mistakes a little ghost points at the next shape.
+  - *Team doors* stay open while somebody stands on the glowing plate. For a player who is alone, a monster soon hops onto
+    the plate and holds the door.
+- **Selfies**: the view turns round to show your explorer, with four dances and the hats found so far. Friends see both.
 - **Friendly scares** at three levels, chosen by each player and changed any time on the pause card: Cozy (nothing makes
   you jump), Spooky (the default) and Extra spooky. Windows fly open, spiders and monsters drop from the ceiling, somebody
   waits round the corner. They always start out of sight, at uneven moments, and never twice in a row or in the same place.
@@ -73,7 +82,7 @@ and a disk that persists.
 
 ## Code
 
-- `shared/`: labyrinth generation and the rules (`room.js`) and all texts in both languages (`lang.js`)
+- `shared/`: labyrinth generation and the rules (`room.js`, bonus doors in `gates.js`) and all texts in both languages (`lang.js`)
 - `server/`: HTTP, WebSocket and saving. The server decides movement, finds, doors and what each player has seen
 - `public/`: the game (three.js, no build step). `js/net-artifact.js` replaces the server in the artifact version
 - `npm test`: labyrinth fairness, game rules played by bots, and the server over real sockets

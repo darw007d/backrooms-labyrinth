@@ -1,12 +1,14 @@
 import {
-  CELL, COLORS, DOOR_DIST, EMOTES, EMOTE_CALL, GRAVITY, JUMP_SPEED, NAME_A, NAME_B, PLAYER_R, RUN, SCARE_LEVELS, SHAPES, WALK,
+  CELL, COLORS, DANCES, DOOR_DIST, EMOTES, EMOTE_CALL, GRAVITY, JUMP_SPEED, NAME_A, NAME_B, PLAYER_R, RUN, SCARE_LEVELS, SHAPES, WALK,
 } from '../shared/game.js';
 import { LANGS, PAGE_FR, getLang, pickLang, playerName, setLang, t } from '../shared/lang.js';
+import { gainHat, hatsOf, isSolved, markSolved, wear, wornHat } from '../shared/gates.js';
 import { DIRS, World, cellCentre, fromB64 } from '../shared/world.js';
 import { MiniMap } from './minimap.js';
 import { View } from './view.js';
 import { ArtifactSocket, watchFamily } from './net-artifact.js';
 import { Touch } from './touch.js';
+import { LEVELS, Puzzle } from './puzzle.js';
 import { playScare } from './scares.js';
 import { drawShape } from './shapes.js';
 import { pauseAudio, setVolume, sounds, startAudio } from './audio.js';
@@ -52,6 +54,7 @@ function redraw() {
   drawColors();
   drawScare();
   drawEmotes();
+  drawPuzzle();
   $('menu-error').textContent = '';
   if (!game) { drawSaves(); return; }
   $('pause-title').textContent = t().ready(playerName(game.me.look));
@@ -202,6 +205,8 @@ function drawSaves() {
 function backToMenu(message = '') {
   const old = ws;
   ws = null; session = null; game = null;
+  puzzle.cancel();
+  stopSelfie();
   old?.close();
   if (document.pointerLockElement) document.exitPointerLock();
   pauseAudio();
@@ -253,6 +258,32 @@ const handlers = {
     if (Math.hypot(m.position.x - game.me.x, m.position.z - game.me.z) < 10 * CELL) sounds.door();
   },
   locked: ({ door }) => { sounds.locked(); toast(t().locked(game.world.doors[door].shape), '🔒', game.world.doors[door].shape); },
+  gate: ({ id, open }) => {
+    game.world.openGates[open ? 'add' : 'delete'](id);
+    const m = view.gateMeshes.get(id);
+    if (Math.hypot(m.position.x - game.me.x, m.position.z - game.me.z) < 10 * CELL) sounds.door();
+    if (open && game.solving === id) puzzle.close(false); // a friend was faster
+  },
+  solved: ({ gate }) => {
+    markSolved(game.found, gate);
+    view.showHat(game.world.gates[gate]);
+    sounds.found();
+    toast(t().gateOpen, '🎉', '🎩');
+  },
+  helper: ({ gate, ms }) => { view.helper(game.world.gates[gate], ms / 1000); sounds.hello(); toast(t().helper, '👾', '🏃'); },
+  gothat: ({ hat }) => {
+    gainHat(game.found, hat);
+    view.hideHat(hat);
+    sounds.teddy();
+    toast(t().gotHat, '🎩', '🤳');
+    drawBag();
+  },
+  hat: ({ id, hat }) => {
+    if (id === game.me.id) { wear(game.found, hat); if (view.self) view.wear(view.self, hat); return; }
+    const p = game.players.get(id);
+    if (p) { p.hat = hat; view.wear(view.others.get(id), hat); }
+  },
+  dance: ({ id, d }) => { view.startDance(view.others.get(id), d); },
   cheer: ({ id, item }) => { const p = game.players.get(id); if (p) toast(t().friendTeddy(playerName(p.look), game.world.items[item].name), '🧸'); },
   emote: ({ id, e, x, z }) => {
     sounds.emote();
@@ -296,6 +327,10 @@ async function startGame(m) {
   retry = 0;
   const world = World.deserialize(m.world);
   m.open.forEach((id) => world.openDoors.add(id));
+  m.gates?.forEach((id) => world.openGates.add(id));
+  const wasBusy = puzzle.open || !!view.selfie;
+  puzzle.cancel();
+  stopSelfie();
   const you = m.you;
   game = {
     code: m.code, world, players: new Map(), found: new Set(you.found), doors: new Set(you.doors),
@@ -315,6 +350,7 @@ async function startGame(m) {
   $('menu').hidden = true;
   $('offline').hidden = true;
   $('hud').hidden = false;
+  if (reconnect && wasBusy) pause();
   if (!reconnect) {
     $('pause-title').textContent = t().ready(playerName(you.look));
     pause();
@@ -351,6 +387,7 @@ function drawBag() {
   }));
   const teddies = game.world.items.filter((i) => i.kind === 'teddy');
   $('teddies').textContent = `${teddies.filter((i) => game.found.has(i.id)).length} / ${teddies.length}`;
+  $('hats').textContent = `${hatsOf(game.found).length} / ${game.world.gates.length}`;
   $('explored').textContent = t().percent((100 * game.map.seenCount) / game.map.total);
 }
 
@@ -388,6 +425,7 @@ press('use', () => useDoor());
 press('map-btn', toggleMap);
 press('pause-btn', () => pause());
 press('talk', () => { $('emotes').hidden = !$('emotes').hidden; });
+press('selfie', () => startSelfie());
 $('map-close').onclick = toggleMap;
 EMOTES.forEach(({ icon }, e) => {
   const b = document.createElement('button');
@@ -416,6 +454,8 @@ const touch = new Touch($('view'), { active: () => playing, onLook: (dx, dy) => 
 // event.code is the position of the key, so WASD is ZQSD on a French keyboard.
 addEventListener('keydown', (e) => {
   if (!game || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && puzzle.open) { puzzle.close(false); return; }
+  if ((e.code === 'Escape' || e.code === 'KeyC') && view.selfie) { stopSelfie(true); return; }
   if (e.code === 'Escape' && playing) { pause(); return; }
   if (!playing) return;
   if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
@@ -424,6 +464,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyE' || e.code === 'Enter') useDoor();
   if (e.code === 'Space') jump();
+  if (e.code === 'KeyC') startSelfie();
   if (e.code === 'KeyM' || e.key.toLowerCase() === 'm') toggleMap();
   const n = /^(Digit|Numpad)([1-5])$/.exec(e.code);
   if (n) send({ t: 'emote', e: n[2] - 1 });
@@ -432,17 +473,19 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); if (playing && !byTouch()) pause(); });
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); if (playing) pause(); pauseAudio(); return; }
+  if (document.hidden) { hiddenAt = Date.now(); if (playing || puzzle.open || view.selfie) pause(); pauseAudio(); return; }
   // After a sleep the old connection may be dead without saying so: get a fresh one.
   if (game && session && Date.now() - hiddenAt > 15_000) { const old = ws; connect({ t: 'resume', ...session }); old?.close(); }
 });
 
 const lock = () => { try { Promise.resolve($('view').requestPointerLock()).catch(() => {}); } catch { /* arrows and dragging still work */ } };
 let locked = false;
+let letGo = false; // the game itself let go of the mouse
 document.addEventListener('pointerlockchange', () => {
   const was = locked;
   locked = document.pointerLockElement === $('view');
-  if (was && !locked && playing) pause();
+  if (was && !locked && playing && !letGo) pause();
+  letGo = false;
 });
 let dragging = false;
 $('view').addEventListener('pointerdown', (e) => { $('emotes').hidden = true; if (!playing || e.pointerType === 'touch') return; if (locked) useDoor(); else { dragging = true; lock(); } });
@@ -455,6 +498,8 @@ addEventListener('pointermove', (e) => {
 });
 
 function pause() {
+  stopSelfie();
+  puzzle.cancel();
   playing = false;
   keys.clear();
   dragging = false;
@@ -483,7 +528,85 @@ function doorInReach() {
   if (!inside && (cx !== best.x || cz !== best.z)) return null;
   return { door: best, inside };
 }
-function useDoor() { const r = doorInReach(); if (r) send({ t: 'open', door: r.door.id }); }
+function useDoor() {
+  const r = doorInReach();
+  if (r) { send({ t: 'open', door: r.door.id }); return; }
+  const g = gateInReach();
+  if (!g) return;
+  if (g.free) send({ t: 'pull', gate: g.gate.id });
+  else if (g.gate.kind === 'puzzle') startPuzzle(g.gate.id);
+  else { sounds.locked(); toast(t().teamHow, '👣', '🏃'); }
+}
+
+// --- Puzzle doors, team doors, selfies ---------------------------------------------
+
+function gateInReach() {
+  const { me, world, found } = game;
+  const cx = Math.floor(me.x / CELL), cz = Math.floor(me.z / CELL);
+  for (const g of world.gates) {
+    const inside = cx === g.bx && cz === g.bz;
+    if (world.openGates.has(g.id) || !(inside || (cx === g.x && cz === g.z))) continue;
+    const dir = DIRS.find((q) => q.bit === g.dir);
+    if (Math.hypot(cellCentre(g.x) + dir.dx * CELL / 2 - me.x, cellCentre(g.z) + dir.dz * CELL / 2 - me.z) > DOOR_DIST) continue;
+    return { gate: g, free: inside || isSolved(found, g.id) };
+  }
+  return null;
+}
+
+// Stop walking for something on the screen, without the pause card.
+function hold() {
+  playing = false;
+  keys.clear();
+  dragging = false;
+  touch.reset();
+  $('emotes').hidden = true;
+  $('bigmap').hidden = true;
+  if (document.pointerLockElement) { letGo = true; document.exitPointerLock(); }
+}
+function carryOn() { playing = true; if (!byTouch()) lock(); }
+
+const puzzle = new Puzzle($('puzzle'), {
+  level: Math.min(LEVELS.length - 1, Math.max(0, store.get('puzzle', 0) | 0)),
+  onLevel: (i) => store.set('puzzle', i),
+});
+const drawPuzzle = () => puzzle.say({ levels: t().levels, shapes: t().shapes });
+drawPuzzle();
+function startPuzzle(id) {
+  hold();
+  game.solving = id;
+  puzzle.start((solved) => {
+    if (!game) return;
+    game.solving = null;
+    if (solved) send({ t: 'solve', gate: id });
+    if ($('pause').hidden) carryOn();
+  });
+}
+
+function startSelfie() {
+  if (!playing) return;
+  if (!view.startSelfie(game.me, wornHat(game.found))) { toast(t().noRoom, '🤳'); return; }
+  hold();
+  document.body.classList.add('selfie');
+  const button = (icon, label, f) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'round', textContent: icon });
+    b.setAttribute('aria-label', label);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); f(); });
+    return b;
+  };
+  const dances = DANCES.map((icon, d) => button(icon, t().dances[d], () => { view.startDance(view.self, d); sounds.party(); send({ t: 'dance', d }); }));
+  const hats = hatsOf(game.found);
+  // Through all hats, and then none.
+  const next = () => { const all = [-1, ...hats]; send({ t: 'hat', hat: all[(all.indexOf(wornHat(game.found)) + 1) % all.length] }); };
+  $('selfie-bar').replaceChildren(...dances, ...(hats.length ? [button('🎩', t().nextHat, next)] : []), button('✖', t().close, () => stopSelfie(true)));
+  $('selfie-bar').hidden = false;
+}
+function stopSelfie(andPlay = false) {
+  if (!view.selfie) return;
+  view.stopSelfie();
+  document.body.classList.remove('selfie');
+  $('selfie-bar').hidden = true;
+  if (andPlay) carryOn();
+}
 
 // --- Every frame --------------------------------------------------------------------
 
@@ -544,10 +667,19 @@ function frame(now) {
     const can = r.inside || holds(r.door.shape);
     prompt = can ? (byTouch() ? '' : t().pressE) : t().needKey(r.door.shape);
   }
-  const useState = r ? `${r.door.shape}:${r.inside || holds(r.door.shape)}` : '';
+  const g = playing && !r && gateInReach();
+  if (g) prompt = byTouch() ? '' : g.free ? t().pressE : g.gate.kind === 'puzzle' ? t().pressPuzzle : t().teamHow;
+  const useState = r ? `${r.door.shape}:${r.inside || holds(r.door.shape)}` : g ? `${g.gate.kind}:${g.free}` : '';
   if ($('use').dataset.state !== useState) {
     $('use').dataset.state = useState;
-    $('use').hidden = !r;
+    $('use').hidden = !r && !g;
+    if (g) {
+      const c = $('use').firstElementChild.getContext('2d');
+      $('use').classList.toggle('ready', g.free || g.gate.kind === 'puzzle');
+      c.clearRect(0, 0, 160, 160);
+      c.font = '104px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+      c.fillText(g.free ? '🚪' : g.gate.kind === 'puzzle' ? '🎵' : '👣', 80, 88);
+    }
     if (r) {
       const can = r.inside || holds(r.door.shape), c = $('use').firstElementChild.getContext('2d');
       $('use').classList.toggle('ready', can);

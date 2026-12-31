@@ -82,6 +82,27 @@ export const secretDoorTexture = (zone, shape) => canvasTexture(512, 384, (g, w,
   g.strokeStyle = 'rgba(47,38,16,.7)'; g.lineWidth = 3; g.strokeRect(w * 0.24, 40, w * 0.52, h - 40);
 });
 
+// Puzzle and team doors say with a picture what they want.
+export const gateTexture = (kind) => canvasTexture(512, 384, (g, w, h) => {
+  const team = kind === 'team';
+  g.fillStyle = team ? '#0b7285' : '#6741d9'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#ffe066'; g.lineWidth = 16; g.strokeRect(8, 8, w - 16, h - 8);
+  g.fillStyle = 'rgba(255,255,255,.14)';
+  for (let x = 40; x < w; x += 72) g.fillRect(x, 16, 24, h);
+  if (team) {
+    g.fillStyle = '#fff';
+    g.font = '150px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🧍', w * 0.3, h * 0.42); g.fillText('🏃', w * 0.7, h * 0.42);
+    g.font = '80px sans-serif'; g.fillText('👣', w * 0.3, h * 0.78);
+  } else {
+    for (let i = 0; i < 4; i++) {
+      const x = w / 2 + (i % 2 ? 70 : -70), y = h * 0.45 + (i > 1 ? 70 : -70);
+      g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x - 60, y - 60, 120, 120, 20); g.fill();
+      drawShape(g, i, x, y, 40);
+    }
+  }
+});
+
 export function labelTexture(draw, w, h) {
   const t = canvasTexture(w, h, draw);
   t.anisotropy = 1;
