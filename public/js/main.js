@@ -207,6 +207,7 @@ function drawSaves() {
 function backToMenu(message = '') {
   const old = ws;
   ws = null; session = null;
+  document.body.classList.remove('unsaved');
   endRun();
   game = null;
   puzzle.cancel();
@@ -288,6 +289,10 @@ const handlers = {
     if (p) { p.hat = hat; view.wear(view.others.get(id), hat); }
   },
   dance: ({ id, d }) => { view.startDance(view.others.get(id), d); },
+  saving: ({ ok }) => {
+    if (!ok && !document.body.classList.contains('unsaved')) toast(t().notSaving, '⚠️', '💾');
+    document.body.classList.toggle('unsaved', !ok);
+  },
   dive: ({ portal }) => startRun(portal),
   cleared: ({ course, level, first }) => {
     markDone(game.found, course, level);

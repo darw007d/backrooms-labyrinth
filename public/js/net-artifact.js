@@ -58,15 +58,23 @@ const toPlayer = (key, b, cells) => ({
 // Saves one explorer, one write at a time, always the newest state.
 const unsaved = new Map(); // explorer key -> body not stored yet, so that a quick return never reads older progress
 let writing = Promise.resolve();
+// Two failures in a row, or no answer for a while, and the player is told. Someone who may open the artifact
+// but not change it can play, yet nothing of it is kept.
+let failures = 0;
+let onSaving = () => {}; // called with true or false
+const saved = (ok) => { failures = ok ? 0 : failures + 1; if (ok || failures > 1) onSaving(ok); };
 function write(db, code, key, body) {
   unsaved.set(key, body);
   writing = writing.then(async () => {
     const newest = unsaved.get(key);
     if (!newest) return;
+    const slow = setTimeout(() => onSaving(false), 15_000);
     try {
       await explorers(db, code).doc(key).set(newest);
       if (unsaved.get(key) === newest) unsaved.delete(key);
-    } catch { /* kept in "unsaved": the next save tries again */ }
+      saved(true);
+    } catch { saved(false); } // kept in "unsaved": the next save tries again
+    clearTimeout(slow);
   });
   return writing;
 }
@@ -172,8 +180,10 @@ export class ArtifactSocket {
     if (m.t === 'create') {
       code = newWorldCode();
       layout = generateWorld(crypto.getRandomValues(new Uint32Array(1))[0]).serialize();
-      await db.doc(`labyrinths/${code}/parts/layout`).set(layout);
-      await labyrinths(db).doc(code).set({ created: Date.now() }); // last: this is what lists it on the start page
+      try {
+        await db.doc(`labyrinths/${code}/parts/layout`).set(layout);
+        await labyrinths(db).doc(code).set({ created: Date.now() }); // last: this is what lists it on the start page
+      } catch { this.starting = false; this.tell({ t: 'refused', why: 'nosave' }); return; }
     } else {
       const saved = await fresh(db.doc(`labyrinths/${code}/parts/layout`));
       if (!saved.exists) { this.starting = false; this.tell({ t: 'refused', why: 'gone' }); return; }
@@ -185,7 +195,7 @@ export class ArtifactSocket {
       countPlayers: () => looks.length,
       looks: () => looks,
       addPlayer: (_, key, p) => { write(db, code, key, toBody(p)); return key; },
-      savePlayer: (p) => write(db, code, p.id, toBody(p)),
+      savePlayer: (p) => write(db, code, p.id, toBody(p)).then(() => { if (unsaved.has(p.id)) p.dirty = true; }),
     };
     const room = new Room(code, layout, store);
     this.live = live;
@@ -208,6 +218,8 @@ export class ArtifactSocket {
     this.tell({ t: 'key', world: code, key });
     if (live) this.meet();
     this.me = me;
+    failures = 0;
+    onSaving = (ok) => this.tell({ t: 'saving', ok });
     room.enter(me, (msg) => this.fromRoom(msg), m.scare);
 
     this.timers.push(setInterval(() => this.tick(), 100), setInterval(() => room.save(), SAVE_MS));

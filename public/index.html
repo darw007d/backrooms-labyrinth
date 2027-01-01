@@ -31,6 +31,7 @@
     <div class="stat">🎩 <span id="hats">0</span></div>
     <div id="friends"></div>
   </div>
+  <div id="unsaved" data-tl="notSavedLabel" role="img" aria-label="Not being saved">💾<b>✖</b></div>
   <div id="prompt" role="status"></div>
   <div id="toasts" role="status"></div>
   <button id="pause-btn" data-tl="pause" class="round touch" type="button" aria-label="Pause">⏸</button>
@@ -98,6 +99,7 @@
 <div id="pause" class="screen" hidden>
   <section class="card">
     <h2 id="pause-title">Ready?</h2>
+    <p class="not-saved" data-t="notSaved">⚠️ Your exploration is not being saved. This Claude account may only look at the game, or the internet is gone. Ask a grown-up to sign in with the account that made the game.</p>
     <button id="play" data-t="explore" class="big" type="button">▶ Explore</button>
     <p class="touch" data-t="thumbs">Left thumb walks, and runs if you push further. Right thumb looks around.</p>
     <div class="controls mouse">
