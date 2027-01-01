@@ -3,6 +3,7 @@ import {
   CELL, JUMP_MAX, RUN, PICKUP_DIST, DOOR_DIST, NAME_A, NAME_B, COLORS, EMOTES, SCARE_LEVELS, SEEN, FROM_PARCHMENT, DANCES, PLATE_R,
 } from './game.js';
 import { gainHat, hasHat, isSolved, markSolved, wear, wornHat } from './gates.js';
+import { COURSES, PORTAL_DIST, cleanWhere, courseHat, hasDone, markDone } from './courses.js';
 import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from './world.js';
 
 const DOOR_OPEN_MS = 20_000;
@@ -69,7 +70,7 @@ export class Room {
   // Add a connected explorer. `send` delivers a message to their browser.
   enter(p, send, scare) {
     Object.assign(p, {
-      send, scare: cleanScare(scare), moving: false, y: 0, budget: 6, movedAt: Date.now(),
+      send, scare: cleanScare(scare), course: null, moving: false, y: 0, budget: 6, movedAt: Date.now(),
       dirty: true, corrected: 0, emoted: 0, danced: 0, steps: 0,
       nextScare: Date.now() + FIRST_SCARE[cleanScare(scare)] * 1000 * this.scareScale, ambush: null, scaredBy: [], scaredAt: [],
     });
@@ -95,7 +96,7 @@ export class Room {
     this.broadcast({ t: 'left', id: p.id });
   }
 
-  publicInfo(p) { return { id: p.id, look: p.look, hat: wornHat(p.found), x: p.x, z: p.z, yaw: p.yaw, moving: p.moving }; }
+  publicInfo(p) { return { id: p.id, look: p.look, hat: wornHat(p.found), x: p.x, z: p.z, yaw: p.yaw, moving: p.moving, course: p.course }; }
 
   broadcast(msg, except) {
     for (const p of this.players.values()) if (p !== except) p.send(msg);
@@ -110,13 +111,17 @@ export class Room {
       case 'solve': return this.pull(p, m.gate, true);
       case 'pull': return this.pull(p, m.gate, false);
       case 'hat': return this.wearHat(p, m.hat);
+      case 'dive': return this.dive(p, m.portal);
+      case 'hop': return this.hop(p, m);
+      case 'finish': return this.finish(p, m.level);
+      case 'surface': p.course = null; return undefined;
       case 'dance': return this.dance(p, m.d);
       default: return undefined;
     }
   }
 
   move(p, { x, z, yaw, moving, y = 0 }) {
-    if (![x, z, yaw].every(Number.isFinite)) return;
+    if (![x, z, yaw].every(Number.isFinite) || p.course) return;
     const now = Date.now();
     // Speed allowance, generous enough for a network hiccup.
     p.budget = Math.min(20, p.budget + ((now - p.movedAt) / 1000) * RUN * 1.25);
@@ -263,6 +268,40 @@ export class Room {
     }
   }
 
+  // --- Jumping courses (courses.js) ---
+  // The explorer stays at the picture on the wall as far as the labyrinth is concerned.
+
+  dive(p, id) {
+    const q = this.world.portals[id];
+    if (!q || cellOf(p.x) !== q.x || cellOf(p.z) !== q.z) return;
+    const [mx, mz] = doorCentre(q);
+    if (Math.hypot(mx - p.x, mz - p.z) > PORTAL_DIST + 1) return;
+    p.course = [q.course, 0, 0, 0, 0];
+    p.moving = false; p.y = 0; p.ambush = null;
+    p.send({ t: 'dive', portal: id });
+  }
+
+  hop(p, { w, yaw, moving }) {
+    const at = cleanWhere(w);
+    if (!p.course || !at || at[0] !== p.course[0] || !Number.isFinite(yaw)) return;
+    p.course = at; p.yaw = yaw % (Math.PI * 2); p.moving = !!moving;
+  }
+
+  finish(p, level) {
+    if (!p.course || ![0, 1, 2].includes(level)) return;
+    const [c, i] = p.course;
+    if (!COURSES[c].parts[i].goal) return;
+    const first = !hasHat(p.found, courseHat(c));
+    if (!first && hasDone(p.found, c, level)) return;
+    markDone(p.found, c, level);
+    p.dirty = true;
+    p.send({ t: 'cleared', course: c, level, first });
+    if (!first) return;
+    gainHat(p.found, courseHat(c));
+    p.send({ t: 'gothat', hat: courseHat(c) });
+    this.broadcast({ t: 'hat', id: p.id, hat: courseHat(c) });
+  }
+
   wearHat(p, hat) {
     if (hat !== -1 && !hasHat(p.found, hat)) return;
     wear(p.found, hat);
@@ -309,7 +348,7 @@ export class Room {
   // Called ten times a second.
   tick(now = Date.now()) {
     if (this.players.size > 1) {
-      const all = [...this.players.values()].map((p) => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), p.moving ? 1 : 0, +p.y.toFixed(2)]);
+      const all = [...this.players.values()].map((p) => [p.id, +p.x.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), p.moving ? 1 : 0, +p.y.toFixed(2), p.course]);
       this.broadcast({ t: 'at', p: all });
     }
     for (const [id, at] of this.doorTimers) {
@@ -380,7 +419,8 @@ export class Room {
     if (kind === 'window') {
       // Straight ahead if there is a wall to walk up to, else on one side. Never in a door.
       const cell = next ?? here;
-      const wall = [dir, ...(next ? sides : [])].find((d) => !open(cell, d) && !w.doorAt.has(`${w.idx(...cell)}:${d.bit}`) && !w.gateAt.has(`${w.idx(...cell)}:${d.bit}`));
+      const wall = [dir, ...(next ? sides : [])].find((d) => !open(cell, d) && !w.doorAt.has(`${w.idx(...cell)}:${d.bit}`) && !w.gateAt.has(`${w.idx(...cell)}:${d.bit}`)
+        && !w.portalAt.has(`${w.idx(...cell)}:${d.bit}`));
       return wall ? { path: [cell], side: wall.bit } : null;
     }
     if (kind === 'behind') {

@@ -103,6 +103,37 @@ export const gateTexture = (kind) => canvasTexture(512, 384, (g, w, h) => {
   }
 });
 
+// The pictures on the walls that lead to the jumping courses.
+const COURSE_ICONS = ['🪨', '🛶', '🍰', '🍄', '💡', '🧹'];
+export const portalTexture = (course) => canvasTexture(384, 384, (g, w, h) => {
+  const sky = g.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#fff3bf'); sky.addColorStop(0.55, '#a5d8ff'); sky.addColorStop(1, '#1c7ed6');
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '150px sans-serif'; g.fillText(COURSE_ICONS[course], w * 0.5, h * 0.36);
+  for (let k = 0; k < 3; k++) {
+    g.fillStyle = ['#4dabf7', '#228be6', '#1864ab'][k];
+    g.beginPath(); g.moveTo(0, h);
+    for (let x = 0; x <= w; x += 8) g.lineTo(x, h * (0.66 + k * 0.1) + Math.sin(x / 26 + k * 2) * 11);
+    g.lineTo(w, h); g.fill();
+  }
+  g.fillStyle = '#dee2e6';
+  for (const [x, y] of [[0.2, 0.8], [0.5, 0.74], [0.8, 0.8]]) { g.beginPath(); g.ellipse(w * x, h * y, 42, 16, 0, 0, 7); g.fill(); }
+  // The jump from one stone to the next.
+  g.strokeStyle = '#fff'; g.lineWidth = 7; g.setLineDash([12, 12]);
+  for (const x of [0.2, 0.5]) { g.beginPath(); g.ellipse(w * (x + 0.15), h * 0.77, w * 0.14, h * 0.15, 0, Math.PI, Math.PI * 2); g.stroke(); }
+  g.setLineDash([]); g.strokeStyle = '#ffd43b'; g.lineWidth = 22; g.strokeRect(0, 0, w, h);
+});
+
+export const waterTexture = () => canvasTexture(512, 512, (g, w, h) => {
+  g.fillStyle = '#35b5cf'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * w, y = Math.random() * h, r = 16 + Math.random() * 40;
+    g.strokeStyle = `rgba(255,255,255,${0.12 + Math.random() * 0.25})`; g.lineWidth = 2 + Math.random() * 3;
+    for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) { g.beginPath(); g.ellipse(x + ox, y + oy, r, r * 0.45, 0, 0.3, 2.6); g.stroke(); }
+  }
+});
+
 export function labelTexture(draw, w, h) {
   const t = canvasTexture(w, h, draw);
   t.anisotropy = 1;

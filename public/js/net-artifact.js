@@ -10,6 +10,7 @@
 import { CELL, DANCES, EMOTES } from '../shared/game.js';
 import { DIRS, fromB64, generateWorld, toB64 } from '../shared/world.js';
 import { Room, SCARE_KINDS, cleanLook } from '../shared/room.js';
+import { cleanWhere, isCourseHat } from '../shared/courses.js';
 import { wornHat } from '../shared/gates.js';
 import { newPlayerKey, newWorldCode } from '../shared/codes.js';
 
@@ -121,7 +122,8 @@ export function cleanPeer(s, code, world) {
     moving: !!s.moving,
     doors: Array.isArray(s.doors) ? s.doors.filter((d) => world.doors.some((q) => q.id === d)) : [],
     // Pages opened before puzzle doors existed do not send these.
-    hat: world.gates.some((g) => g.id === s.hat) ? s.hat : -1,
+    hat: world.gates.some((g) => g.id === s.hat) || isCourseHat(s.hat) ? s.hat : -1,
+    course: cleanWhere(s.course),
     gates: Array.isArray(s.gates) ? s.gates.filter((id) => world.gates.some((g) => g.id === id)) : [],
     dance: num(s.dance?.n) && DANCES[s.dance.d] ? s.dance : null,
     emote: num(s.emote?.n) && EMOTES[s.emote.e] ? s.emote : null,
@@ -133,7 +135,7 @@ export function cleanPeer(s, code, world) {
 
 // --- The game ---------------------------------------------------------------------------
 
-const friendInfo = ({ id, look, hat, x, z, yaw, moving }) => ({ id, look, hat, x, z, yaw, moving });
+const friendInfo = ({ id, look, hat, x, z, yaw, moving, course }) => ({ id, look, hat, x, z, yaw, moving, course });
 
 export class ArtifactSocket {
   constructor() {
@@ -230,13 +232,13 @@ export class ArtifactSocket {
     room.tick();
     for (const id of this.mine.keys()) if (!room.world.openDoors.has(id)) this.mine.delete(id);
     if (this.friends.size) {
-      this.tell({ t: 'at', p: [...this.friends.values()].map((f) => [f.id, f.x, f.z, f.yaw, f.moving ? 1 : 0, f.y]) });
+      this.tell({ t: 'at', p: [...this.friends.values()].map((f) => [f.id, f.x, f.z, f.yaw, f.moving ? 1 : 0, f.y, f.course]) });
     }
     if (!live) return;
     const r = (v) => Math.round(v * 100) / 100;
     const state = {
       lab: this.code, id: me.id, since: this.since, look: me.look, x: r(me.x), z: r(me.z), y: r(me.y), yaw: r(me.yaw),
-      moving: me.moving, doors: [...this.mine.keys()], gates: room.ownGates(), hat: wornHat(me.found), ...this.state,
+      moving: me.moving, doors: [...this.mine.keys()], gates: room.ownGates(), hat: wornHat(me.found), course: me.course, ...this.state,
     };
     const text = JSON.stringify(state);
     // Say it again now and then even if nothing changed, in case the last message got lost.

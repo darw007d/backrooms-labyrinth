@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { Store } from '../server/store.js';
 import { Room, SCARE_KINDS } from '../shared/room.js';
 import { World, generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
-import { isSolved } from '../shared/gates.js';
+import { COURSES, courseHat, hasDone } from '../shared/courses.js';
+import { hasHat, isSolved } from '../shared/gates.js';
 import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
 
 function setup(seed = 11) {
@@ -271,4 +272,36 @@ test('a team door: one holds, one goes; alone, a helper comes; nobody is left be
   assert.equal(got(alone, 'solved').length, 1);
   put(alone, g.x, g.z); room.tick(t0 + 22_000);
   assert.ok(!open());
+});
+
+test('a jumping course: in at the picture, out at the same place, and the hat only at the end', () => {
+  const { room, store, join } = setup();
+  const p = join(), friend = join(), w = room.world, q = w.portals[0];
+  room.handle(p, { t: 'dive', portal: q.id });
+  assert.equal(p.course, null, 'not from far away');
+  walkTo(room, p, q.x, q.z);
+  room.handle(p, { t: 'dive', portal: q.id });
+  assert.deepEqual(got(p, 'dive').at(-1), { t: 'dive', portal: q.id });
+  const at = [p.x, p.z];
+  room.handle(p, { t: 'finish', level: 0 });
+  assert.equal(got(p, 'cleared').length, 0, 'not from the start');
+  for (const bad of [null, [q.course, 99, 0, 0, 0], [(q.course + 1) % 6, 1, 0, 0, 0], [q.course, 1, NaN, 0, 0], 'x']) room.handle(p, { t: 'hop', w: bad, yaw: 0 });
+  assert.deepEqual(p.course, [q.course, 0, 0, 0, 0]);
+  room.handle(p, { t: 'hop', w: [q.course, 3, 0.5, 1, 0], yaw: 1, moving: true });
+  room.handle(p, { t: 'move', x: p.x + 1, z: p.z, yaw: 0 });
+  assert.deepEqual([p.x, p.z], at, 'the labyrinth keeps the place');
+  room.tick();
+  assert.deepEqual(got(friend, 'at').at(-1).p.find((e) => e[0] === p.id)[6], [q.course, 3, 0.5, 1, 0]);
+  room.handle(p, { t: 'hop', w: [q.course, COURSES[q.course].parts.length - 1, 0, 0, 0], yaw: 0 });
+  room.handle(p, { t: 'finish', level: 0 });
+  room.handle(p, { t: 'finish', level: 0 });
+  room.handle(p, { t: 'finish', level: 2 });
+  assert.deepEqual(got(p, 'cleared').map((m) => [m.level, m.first]), [[0, true], [2, false]]);
+  assert.ok(hasHat(p.found, courseHat(q.course)) && hasDone(p.found, q.course, 2));
+  assert.equal(got(friend, 'hat').at(-1).hat, courseHat(q.course));
+  // Gone in the middle of it: back at the picture next time, with everything.
+  room.leave(p);
+  const saved = store.getPlayer('T', 'hash0');
+  assert.deepEqual([saved.x, saved.z], at);
+  assert.ok(hasHat(saved.found, courseHat(q.course)));
 });

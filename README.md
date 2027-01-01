@@ -26,6 +26,8 @@ computer's firewall if it asks). One player taps **New labyrinth**; the others t
 | Jump | arrow button | Space |
 | Open a secret door | shape button, appears at the door | E or click |
 | Puzzle or team door | button, appears at the door | E or click |
+| Jumping course: in, and out again | button at the picture, 🚪 | E, X |
+| Jumping course: help, play again | 🐣 🦊 🐉, 🔁 | H, R |
 | Selfie, dances, hats | 🤳 | C |
 | Big map | tap the small map | M |
 | Talk | 💬 | 1 to 5 |
@@ -53,6 +55,11 @@ In this version each page runs the rules for its own explorer.
     tune of 3, 4 or 6 notes on the spot, and after two mistakes a little ghost points at the next shape.
   - *Team doors* stay open while somebody stands on the glowing plate. For a player who is alone, a monster soon hops onto
     the plate and holds the door.
+- **Six jumping courses**, behind 18 pictures on the walls: stepping stones, rafts, sinking cakes, bouncy mushrooms, lights that
+  come and go, and a mix with turning brooms. A course is a place of its own: in the labyrinth the explorer stays at the
+  picture, so nothing there is moved or blocked. A fall is a splash and a new try from the last safe stone. Each player picks the
+  help: 🐣 jumps fly to the next stone and nobody walks off an edge, 🦊 a ring shows the next stone, 🐉 no help. After a few
+  falls a bubble offers a ride to the next safe stone. Every course gives a hat, and a star for each level.
 - **Selfies**: the view turns round to show your explorer, with four dances and the hats found so far. Friends see both.
 - **Friendly scares** at three levels, chosen by each player and changed any time on the pause card: Cozy (nothing makes
   you jump), Spooky (the default) and Extra spooky. Windows fly open, spiders and monsters drop from the ceiling, somebody
@@ -82,7 +89,7 @@ and a disk that persists.
 
 ## Code
 
-- `shared/`: labyrinth generation and the rules (`room.js`, bonus doors in `gates.js`) and all texts in both languages (`lang.js`)
+- `shared/`: labyrinth generation and the rules (`room.js`, bonus doors in `gates.js`, jumping courses in `courses.js`) and all texts in both languages (`lang.js`)
 - `server/`: HTTP, WebSocket and saving. The server decides movement, finds, doors and what each player has seen
 - `public/`: the game (three.js, no build step). `js/net-artifact.js` replaces the server in the artifact version
 - `npm test`: labyrinth fairness, game rules played by bots, and the server over real sockets

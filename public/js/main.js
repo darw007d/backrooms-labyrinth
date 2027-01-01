@@ -3,6 +3,7 @@ import {
 } from '../shared/game.js';
 import { LANGS, PAGE_FR, getLang, pickLang, playerName, setLang, t } from '../shared/lang.js';
 import { gainHat, hatsOf, isSolved, markSolved, wear, wornHat } from '../shared/gates.js';
+import { COURSE_COUNT, PORTAL_DIST, Run, hasDone, markDone } from '../shared/courses.js';
 import { DIRS, World, cellCentre, fromB64 } from '../shared/world.js';
 import { MiniMap } from './minimap.js';
 import { View } from './view.js';
@@ -55,6 +56,7 @@ function redraw() {
   drawScare();
   drawEmotes();
   drawPuzzle();
+  drawCourse();
   $('menu-error').textContent = '';
   if (!game) { drawSaves(); return; }
   $('pause-title').textContent = t().ready(playerName(game.me.look));
@@ -204,7 +206,9 @@ function drawSaves() {
 
 function backToMenu(message = '') {
   const old = ws;
-  ws = null; session = null; game = null;
+  ws = null; session = null;
+  endRun();
+  game = null;
   puzzle.cancel();
   stopSelfie();
   old?.close();
@@ -235,9 +239,9 @@ const handlers = {
     toast(t().wentHome(playerName(p.look)), '🏠');
   },
   at: ({ p: list }) => {
-    for (const [id, x, z, yaw, moving, y] of list) {
+    for (const [id, x, z, yaw, moving, y, course] of list) {
       const p = game.players.get(id);
-      if (p) Object.assign(p, { x, z, yaw, y, moving: !!moving });
+      if (p) Object.assign(p, { x, z, yaw, y, course, moving: !!moving });
     }
   },
   pos: ({ x, z }) => { game.me.x = x; game.me.z = z; },
@@ -284,6 +288,16 @@ const handlers = {
     if (p) { p.hat = hat; view.wear(view.others.get(id), hat); }
   },
   dance: ({ id, d }) => { view.startDance(view.others.get(id), d); },
+  dive: ({ portal }) => startRun(portal),
+  cleared: ({ course, level, first }) => {
+    markDone(game.found, course, level);
+    const { run } = game;
+    if (run) { view.course.prize.visible = false; view.confetti(run.x, run.y + 2.2, run.z - 1.5); view.confetti(run.x, run.y + 1.6, run.z - 1); }
+    sounds.found();
+    if (!first) toast(t().courseDone, '⭐');
+    drawCourse();
+    drawBag();
+  },
   cheer: ({ id, item }) => { const p = game.players.get(id); if (p) toast(t().friendTeddy(playerName(p.look), game.world.items[item].name), '🧸'); },
   emote: ({ id, e, x, z }) => {
     sounds.emote();
@@ -294,7 +308,7 @@ const handlers = {
     view.bubble(id, e);
     toast(t().says(playerName(p.look), e), EMOTES[e].icon);
   },
-  spook: (m) => playScare(view, game.me, game.players.get(m.for) ?? game.me, m, () => scare, () => {
+  spook: (m) => !game.run && playScare(view, game.me, game.players.get(m.for) ?? game.me, m, () => scare, () => {
     if (store.get('hinted', false)) return;
     store.set('hinted', true);
     setTimeout(() => { if (game) toast(t().scareHint, '😱', '⏸'); }, 2500);
@@ -321,6 +335,7 @@ let playing = false; // false while the pause card is up
 
 async function startGame(m) {
   const reconnect = !!game, sock = ws;
+  const back = game?.run ? { portal: game.portal, at: game.run.base } : diveAfter;
   waiting = [];
   await loading;
   if (ws !== sock) return;
@@ -331,6 +346,7 @@ async function startGame(m) {
   const wasBusy = puzzle.open || !!view.selfie;
   puzzle.cancel();
   stopSelfie();
+  endRun();
   const you = m.you;
   game = {
     code: m.code, world, players: new Map(), found: new Set(you.found), doors: new Set(you.doors),
@@ -359,6 +375,9 @@ async function startGame(m) {
   const late = waiting;
   waiting = null;
   late.forEach(receive);
+  // In the middle of a jumping course when the connection went: back to the last safe stone.
+  diveAfter = back;
+  if (back) send({ t: 'dive', portal: back.portal });
 }
 
 function addFriend(p) { game.players.set(p.id, { ...p, callUntil: 0 }); view.addPlayer(p); drawFriends(); }
@@ -387,7 +406,7 @@ function drawBag() {
   }));
   const teddies = game.world.items.filter((i) => i.kind === 'teddy');
   $('teddies').textContent = `${teddies.filter((i) => game.found.has(i.id)).length} / ${teddies.length}`;
-  $('hats').textContent = `${hatsOf(game.found).length} / ${game.world.gates.length}`;
+  $('hats').textContent = `${hatsOf(game.found).length} / ${game.world.gates.length + COURSE_COUNT}`;
   $('explored').textContent = t().percent((100 * game.map.seenCount) / game.map.total);
 }
 
@@ -415,8 +434,8 @@ function toast(text, ...icons) {
 // --- Controls ---------------------------------------------------------------------
 
 const keys = new Set();
-const jump = () => { if (playing && game.me.y === 0) { game.me.vy = JUMP_SPEED; sounds.jump(); } };
-const toggleMap = () => { if (playing) $('bigmap').hidden = !$('bigmap').hidden; };
+const jump = () => { if (playing && game.run) game.run.jump(); else if (playing && game.me.y === 0) { game.me.vy = JUMP_SPEED; sounds.jump(); } };
+const toggleMap = () => { if (playing && !game.run) $('bigmap').hidden = !$('bigmap').hidden; };
 
 // Buttons for thumbs. pointerdown, not click: it answers at once, also while other fingers are down.
 const press = (id, f) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); f(); });
@@ -465,6 +484,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' || e.code === 'Enter') useDoor();
   if (e.code === 'Space') jump();
   if (e.code === 'KeyC') startSelfie();
+  if (game.run && e.code === 'KeyX') surface();
+  if (game.run && e.code === 'KeyR' && game.run.finished) again();
+  if (game.run && e.code === 'KeyH') setHelp((game.run.level + 1) % 3);
   if (e.code === 'KeyM' || e.key.toLowerCase() === 'm') toggleMap();
   const n = /^(Digit|Numpad)([1-5])$/.exec(e.code);
   if (n) send({ t: 'emote', e: n[2] - 1 });
@@ -529,10 +551,11 @@ function doorInReach() {
   return { door: best, inside };
 }
 function useDoor() {
+  if (game.run) { if (game.run.stuck) { game.run.bubble(); sounds.bubble(); } return; }
   const r = doorInReach();
   if (r) { send({ t: 'open', door: r.door.id }); return; }
   const g = gateInReach();
-  if (!g) return;
+  if (!g) { const q = portalInReach(); if (q) send({ t: 'dive', portal: q.id }); return; }
   if (g.free) send({ t: 'pull', gate: g.gate.id });
   else if (g.gate.kind === 'puzzle') startPuzzle(g.gate.id);
   else { sounds.locked(); toast(t().teamHow, '👣', '🏃'); }
@@ -552,6 +575,119 @@ function gateInReach() {
   }
   return null;
 }
+
+// --- Jumping courses ------------------------------------------------------------------
+
+let diveAfter = null; // { portal, at }: go back in there once the labyrinth is open again
+const faceOut = (q) => { const d = DIRS.find((o) => o.bit === q.dir); return Math.atan2(d.dx, d.dz); };
+
+function portalInReach() {
+  const { me, world } = game;
+  const cx = Math.floor(me.x / CELL), cz = Math.floor(me.z / CELL);
+  for (const q of world.portals) {
+    if (cx !== q.x || cz !== q.z) continue;
+    const dir = DIRS.find((d) => d.bit === q.dir);
+    if (Math.hypot(cellCentre(q.x) + dir.dx * CELL / 2 - me.x, cellCentre(q.z) + dir.dz * CELL / 2 - me.z) < PORTAL_DIST) return q;
+  }
+  return null;
+}
+
+// A wave of blue that goes away by itself.
+function wash() { const w = $('wash'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); }
+
+function startRun(portal) {
+  const again = diveAfter?.portal === portal ? diveAfter.at : 0;
+  diveAfter = null;
+  stopSelfie();
+  const level = Math.min(2, Math.max(0, store.get('jumps', 0) | 0));
+  game.portal = portal;
+  game.run = new Run(game.world.portals[portal].course, level, again);
+  Object.assign(game.me, { yaw: game.run.face, pitch: -0.3, y: 0, vy: 0, bob: 0 });
+  wash();
+  sounds.splash();
+  view.enterCourse(game.run, game.found);
+  $('bigmap').hidden = true;
+  $('place').textContent = '';
+  document.body.classList.add('course');
+  drawCourse();
+  if (!store.get('jumped', false)) { store.set('jumped', true); toast(t().courseHow, '🏃', '💦'); }
+}
+
+function endRun() {
+  if (!game?.run) return;
+  stopSelfie();
+  view.leaveCourse();
+  game.run = null;
+  game.me.aim = null;
+  game.me.pitch = 0;
+  game.me.yaw = faceOut(game.world.portals[game.portal]);
+  game.zone = -1;
+  document.body.classList.remove('course');
+}
+
+function surface() { send({ t: 'surface' }); endRun(); wash(); sounds.whoosh(); }
+function again() {
+  const { run, me } = game;
+  game.run = view.course.run = new Run(run.course, run.level);
+  me.yaw = game.run.face; me.pitch = -0.3;
+  wash();
+  drawCourse();
+}
+function setHelp(level) { store.set('jumps', level); game.run.level = level; game.run.falls = 0; drawCourse(); }
+
+function drawCourse() {
+  if (!game?.run) return;
+  const { run } = game;
+  const button = (icon, label, f, small = '') => {
+    const b = Object.assign(document.createElement('button'), { type: 'button' });
+    b.append(icon, Object.assign(document.createElement('small'), { textContent: small }));
+    b.setAttribute('aria-label', label);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (playing) f(); });
+    return b;
+  };
+  $('course-bar').replaceChildren(
+    button('🚪', t().surface, surface),
+    ...LEVELS.map(({ icon }, i) => {
+      const b = button(icon, t().jumps[i], () => setHelp(i), hasDone(game.found, run.course, i) ? '⭐' : '');
+      b.setAttribute('aria-pressed', i === run.level);
+      return b;
+    }),
+    ...(run.finished ? [button('🔁', t().again, again)] : []),
+  );
+}
+
+function hopAlong(dt) {
+  const { me, run } = game;
+  const [vx, vz] = playing ? intent(dt) : [0, 0];
+  const low = run.on >= 0;
+  run.step(dt, vx, vz);
+  me.moving = playing && !!(vx || vz);
+  if (me.moving && low) {
+    const total = Math.hypot(vx, vz) * dt;
+    stepped += total;
+    me.bob = Math.sin(stepped * 3.6) * 0.03;
+    if (Math.floor(stepped / 1.75) !== Math.floor((stepped - total) / 1.75)) sounds.step();
+  } else me.bob *= 0.8;
+  for (const e of run.events.splice(0)) {
+    if (e === 'jump') sounds.jump();
+    if (e === 'boing' || e === 'swept') { sounds.boing(); if (e === 'boing') view.course.boing(); }
+    if (e === 'creak') sounds.creak();
+    if (e === 'pop') sounds.pop();
+    if (e === 'splash') {
+      sounds.splash(); wash();
+      view.confetti(run.x, run.y + 0.1, run.z, (c, f) => c.setHSL(0.53, 0.8, 0.6 + f * 0.35));
+    }
+    if (e === 'back') { me.yaw = run.face; me.pitch = -0.3; }
+    if (e === 'finish') { sayWhere(); send({ t: 'finish', level: run.level }); drawCourse(); }
+  }
+  // Show where a jump straight ahead would land, on the levels that help.
+  me.aim = null;
+  if (run.level < 2 && run.on >= 0) {
+    const p = run.aim(-Math.sin(me.yaw), -Math.cos(me.yaw));
+    if (p) me.aim = run.at(p);
+  }
+}
+const sayWhere = () => send({ t: 'hop', w: game.run.where(), yaw: +game.me.yaw.toFixed(3), moving: game.me.moving });
 
 // Stop walking for something on the screen, without the pause card.
 function hold() {
@@ -612,28 +748,56 @@ function stopSelfie(andPlay = false) {
 
 let last = performance.now(), sentAt = 0, sent = '', stepped = 0, mapAt = 0;
 
-function walk(dt) {
-  const { me, world } = game;
+// Where the player wants to go: metres a second along x and z.
+function intent(dt) {
+  const { me } = game;
   const on = (...codes) => codes.some((c) => keys.has(c));
   if (on('ArrowLeft')) me.yaw += 2.3 * dt;
   if (on('ArrowRight')) me.yaw -= 2.3 * dt;
+  let f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD') - on('KeyA');
+  let speed = on('ShiftLeft', 'ShiftRight') ? RUN : WALK;
+  if (touch.stick) { f = touch.y; r = touch.x; speed = touch.run ? RUN : WALK * Math.min(1, Math.hypot(f, r) + 0.15); }
+  const len = Math.hypot(f, r);
+  if (!len) return [0, 0];
+  f *= speed / len; r *= speed / len;
+  return [-Math.sin(me.yaw) * f + Math.cos(me.yaw) * r, -Math.cos(me.yaw) * f - Math.sin(me.yaw) * r];
+}
+
+function walk(dt) {
+  const { me, world } = game;
   if (me.vy || me.y) {
     me.y += me.vy * dt; me.vy -= GRAVITY * dt;
     if (me.y <= 0) me.y = me.vy = 0;
   }
-  let f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD') - on('KeyA');
-  let speed = on('ShiftLeft', 'ShiftRight') ? RUN : WALK;
-  if (touch.stick) { f = touch.y; r = touch.x; speed = touch.run ? RUN : WALK * Math.min(1, Math.hypot(f, r) + 0.15); }
-  me.moving = !!(f || r);
+  const [vx, vz] = intent(dt);
+  me.moving = !!(vx || vz);
   if (!me.moving) { me.bob *= 0.8; return; }
-  const len = Math.hypot(f, r);
-  f /= len; r /= len;
-  const vx = -Math.sin(me.yaw) * f + Math.cos(me.yaw) * r, vz = -Math.cos(me.yaw) * f - Math.sin(me.yaw) * r;
-  const total = speed * dt, steps = Math.ceil(total / 0.25);
-  for (let i = 0; i < steps; i++) [me.x, me.z] = world.collide(me.x + (vx * total) / steps, me.z + (vz * total) / steps, PLAYER_R);
+  const total = Math.hypot(vx, vz) * dt, steps = Math.ceil(total / 0.25);
+  for (let i = 0; i < steps; i++) [me.x, me.z] = world.collide(me.x + (vx * dt) / steps, me.z + (vz * dt) / steps, PLAYER_R);
   stepped += total;
   me.bob = Math.sin(stepped * 3.6) * 0.035;
   if (Math.floor(stepped / 1.75) !== Math.floor((stepped - total) / 1.75) && !me.y) sounds.step();
+}
+
+function useIcon(icon, ready) {
+  const c = $('use').firstElementChild.getContext('2d');
+  $('use').classList.toggle('ready', ready);
+  c.clearRect(0, 0, 160, 160);
+  c.font = '104px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+  c.fillText(icon, 80, 88);
+}
+
+// The bubble for whoever is stuck, and what the keys do for those who have them.
+function courseHud() {
+  const { run } = game;
+  const state = playing && run.stuck ? 'bubble' : '';
+  if ($('use').dataset.state !== state) {
+    $('use').dataset.state = state;
+    $('use').hidden = !state;
+    if (state) useIcon('🫧', true);
+  }
+  const prompt = byTouch() || !playing ? '' : run.stuck ? t().pressBubble : run.finished ? t().courseKeysEnd : t().courseKeys;
+  if ($('prompt').textContent !== prompt) $('prompt').textContent = prompt;
 }
 
 function frame(now) {
@@ -643,6 +807,14 @@ function frame(now) {
   if (!game) return;
   const { me, world } = game;
   me.moving = false;
+  if (game.run) {
+    // A pause stops the course too. A selfie does not.
+    if (playing || view.selfie) hopAlong(dt);
+    if (now - sentAt > 90) { sayWhere(); sentAt = now; sent = ''; }
+    view.frame(dt, now / 1000, me, game.players);
+    courseHud();
+    return;
+  }
   if (playing) walk(dt);
 
   if (now - sentAt > 90) {
@@ -669,16 +841,15 @@ function frame(now) {
   }
   const g = playing && !r && gateInReach();
   if (g) prompt = byTouch() ? '' : g.free ? t().pressE : g.gate.kind === 'puzzle' ? t().pressPuzzle : t().teamHow;
-  const useState = r ? `${r.door.shape}:${r.inside || holds(r.door.shape)}` : g ? `${g.gate.kind}:${g.free}` : '';
+  const q = playing && !r && !g && portalInReach();
+  if (q) prompt = byTouch() ? '' : t().pressDive;
+  const useState = q ? 'dive' : r ? `${r.door.shape}:${r.inside || holds(r.door.shape)}` : g ? `${g.gate.kind}:${g.free}` : '';
   if ($('use').dataset.state !== useState) {
     $('use').dataset.state = useState;
-    $('use').hidden = !r && !g;
+    $('use').hidden = !r && !g && !q;
+    if (q) useIcon('🌊', true);
     if (g) {
-      const c = $('use').firstElementChild.getContext('2d');
-      $('use').classList.toggle('ready', g.free || g.gate.kind === 'puzzle');
-      c.clearRect(0, 0, 160, 160);
-      c.font = '104px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
-      c.fillText(g.free ? '🚪' : g.gate.kind === 'puzzle' ? '🎵' : '👣', 80, 88);
+      useIcon(g.free ? '🚪' : g.gate.kind === 'puzzle' ? '🎵' : '👣', g.free || g.gate.kind === 'puzzle');
     }
     if (r) {
       const can = r.inside || holds(r.door.shape), c = $('use').firstElementChild.getContext('2d');
@@ -722,8 +893,8 @@ loading.catch(() => menuError(t().noLoad));
 // When the artifact is updated, the platform reloads every open page. Carry on in the same labyrinth.
 const hot = ARTIFACT && self.claude?.hot;
 if (hot) {
-  hot.snapshot?.(() => { ws?.room?.save(); return { session: game && session }; });
-  hot.ready?.((kept) => { if (kept?.session && !game && !ws) begin({ t: 'resume', ...kept.session }); });
+  hot.snapshot?.(() => { ws?.room?.save(); return { session: game && session, dive: game?.run ? { portal: game.portal, at: game.run.base } : null }; });
+  hot.ready?.((kept) => { if (kept?.session && !game && !ws) { diveAfter = kept.dive ?? null; begin({ t: 'resume', ...kept.session }); } });
 }
 
 // For automated tests in a real browser.

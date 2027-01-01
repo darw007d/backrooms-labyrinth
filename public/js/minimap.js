@@ -1,6 +1,7 @@
 // The map only ever draws cells the server says this explorer knows.
 import { CELL, COLORS, SEEN, UNKNOWN } from '../shared/game.js';
 import { DIRS } from '../shared/world.js';
+import { isCleared } from '../shared/courses.js';
 import { isSolved } from '../shared/gates.js';
 import { drawShape } from './shapes.js';
 
@@ -88,6 +89,19 @@ export class MiniMap {
       c.font = `bold ${r * 1.6}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
       c.fillText(won ? '✓' : g.kind === 'team' ? '👣' : '♪', x, y + 1);
       c.textBaseline = 'alphabetic';
+    }
+
+    for (const p of this.world.portals) {
+      if (this.known[this.world.idx(p.x, p.z)] === UNKNOWN) continue;
+      const dir = DIRS.find((q) => q.bit === p.dir);
+      const [x, y] = at(mid(p.x) + dir.dx * CELL / 2, mid(p.z) + dir.dz * CELL / 2);
+      if (x < -20 || y < -20 || x > size + 20 || y > h + 20) continue;
+      c.fillStyle = isCleared(state.found, p.course) ? '#2b8a3e' : '#1c7ed6';
+      c.beginPath(); c.roundRect(x - r * 1.35, y - r * 1.35, r * 2.7, r * 2.7, r * 0.5); c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+      c.lineWidth = r * 0.3; c.beginPath(); // waves
+      for (const o of [-0.45, 0.45]) for (let k = 0; k <= 12; k++) c[k ? 'lineTo' : 'moveTo'](x - r + (k / 6) * r, y + o * r + Math.sin(k * 1.05) * r * 0.25);
+      c.stroke();
     }
 
     const now = performance.now();

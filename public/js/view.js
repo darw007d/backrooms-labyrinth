@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CELL, COLORS, EMOTES, PILLAR, PLATE_R, WALL_H, WALL_T } from '../shared/game.js';
+import { CourseView } from './courseview.js';
 import { hasHat, isSolved } from '../shared/gates.js';
 import { playerName, t } from '../shared/lang.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
-import { ceilingTexture, floorTextures, gateTexture, labelTexture, secretDoorTexture, wallTextures } from './textures.js';
+import { ceilingTexture, floorTextures, gateTexture, labelTexture, portalTexture, secretDoorTexture, wallTextures } from './textures.js';
 import { makeHat } from './hats.js';
 import { makeProps } from './props.js';
 import { SHAPE_COLORS, shapePath } from './shapes.js';
@@ -64,9 +65,10 @@ export class View {
   // --- Building a labyrinth -------------------------------------------------
 
   setWorld(world, found) {
+    this.leaveCourse();
     this.clear();
     this.world = world;
-    this.scene = new THREE.Scene();
+    this.scene = this.maze = new THREE.Scene();
     this.scene.fog = new THREE.Fog(FOG[0], CELL * 2, CELL * (VIEW - 1.5));
     this.scene.background = new THREE.Color(FOG[0]);
     this.hemi = new THREE.HemisphereLight('#fffbe8', '#8a7a50', 2.6);
@@ -109,6 +111,7 @@ export class View {
     }
 
     this.makeGates(wallGeo);
+    this.makePortals();
     this.self = null;
     this.selfie = null;
     this.hatMeshes = new Map();
@@ -159,6 +162,35 @@ export class View {
     }
   }
 
+  makePortals() {
+    this.portalMaps ??= [0, 1, 2, 3, 4, 5].map(portalTexture);
+    const geo = new THREE.PlaneGeometry(2.3, 2.3);
+    this.portalMeshes = this.world.portals.map((p) => {
+      const map = this.portalMaps[p.course], dir = DIRS.find((q) => q.bit === p.dir);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, fog: true }));
+      const off = CELL / 2 - WALL_T / 2 - 0.02;
+      m.position.set(cellCentre(p.x) + dir.dx * off, 1.3, cellCentre(p.z) + dir.dz * off);
+      m.rotation.y = Math.atan2(-dir.dx, -dir.dz);
+      this.scene.add(m);
+      return m;
+    });
+  }
+
+  enterCourse(run, found) {
+    this.leaveCourse();
+    this.course = new CourseView(run, found, { walls: this.walls, floors: this.floors, ceiling: this.ceiling });
+    this.scene = this.course.scene;
+    this.renderer.compile(this.scene, this.camera);
+  }
+
+  leaveCourse() {
+    if (!this.course) return;
+    for (const g of this.others.values()) if (g.parent === this.scene) this.maze.add(g);
+    this.course.dispose();
+    this.course = null;
+    this.scene = this.maze;
+  }
+
   // The hat behind a door that has been won.
   showHat(g) {
     if (this.hatMeshes.has(g.id)) return;
@@ -169,7 +201,7 @@ export class View {
     holder.add(hat, glow);
     holder.position.set(cellCentre(g.bx), 0, cellCentre(g.bz));
     holder.userData = { spin: hat, lift: 0.95 };
-    this.scene.add(holder);
+    this.maze.add(holder);
     this.hatMeshes.set(g.id, holder);
   }
 
@@ -418,6 +450,7 @@ export class View {
 
   // Swing the camera round to look at the explorer. Returns false where there is no room for it.
   startSelfie(me, hat) {
+    if (this.course) return this.pose({ r: 2.8, dx: -Math.sin(me.yaw), dz: -Math.cos(me.yaw) }, me, hat);
     const c = [Math.floor(me.x / CELL), Math.floor(me.z / CELL)];
     let best = null;
     for (let k = 0; k < 8; k++) {
@@ -430,7 +463,10 @@ export class View {
       }
       if (!best || r > best.r + 0.3) best = { r, dx, dz };
     }
-    if (best.r < 1.2) return false;
+    return best.r >= 1.2 && this.pose(best, me, hat);
+  }
+
+  pose(best, me, hat) {
     this.selfie = best;
     this.self = this.avatar({ look: me.look, hat });
     this.self.position.set(me.x, 0, me.z);
@@ -440,7 +476,7 @@ export class View {
   }
 
   stopSelfie() {
-    if (this.self) this.scene.remove(this.self);
+    this.self?.removeFromParent();
     this.self = this.selfie = null;
   }
 
@@ -458,8 +494,8 @@ export class View {
   removePlayer(id) {
     const g = this.others.get(id);
     if (!g) return;
-    this.confetti(g.position.x, 1, g.position.z);
-    this.scene.remove(g);
+    if (g.parent === this.scene) this.confetti(g.position.x, 1, g.position.z);
+    g.removeFromParent();
     this.others.delete(id);
   }
 
@@ -519,7 +555,7 @@ export class View {
       }
       geo.attributes.position.needsUpdate = true;
       if (age < 2.2) return true;
-      this.scene.remove(pts); geo.dispose(); pts.material.dispose();
+      pts.removeFromParent(); geo.dispose(); pts.material.dispose();
       return false;
     });
   }
@@ -541,7 +577,7 @@ export class View {
 
   // Take a thing out of the scene and free what was made for it alone.
   drop(o) {
-    this.scene.remove(o);
+    o.removeFromParent();
     o.traverse((q) => { if (q.userData.own) q.material.dispose(); });
   }
 
@@ -579,6 +615,34 @@ export class View {
   // --- Every frame ------------------------------------------------------------
 
   frame(dt, t, me, players) {
+    if (this.course) this.courseFrame(dt, t, me); else this.mazeFrame(dt, t, me, players);
+    this.friends(dt, me, players);
+    this.effects = this.effects.filter((e) => { e.age += dt; return e.update(e.age, dt); });
+    this.renderer.render(this.scene, this.camera);
+
+    // On a slow device, give up some sharpness rather than smoothness.
+    this.slow = (this.slow ?? 0) * 0.98 + (dt > 0.024 ? 0.02 : 0);
+    if (this.slow > 0.7 && this.renderer.getPixelRatio() > 1) {
+      this.renderer.setPixelRatio(Math.max(1, this.renderer.getPixelRatio() - 0.25));
+      this.resize();
+      this.slow = 0;
+    }
+  }
+
+  courseFrame(dt, t, me) {
+    const { run } = this.course;
+    this.course.frame(dt, t, me.aim);
+    this.camera.position.set(run.x, run.y + 1.5 + me.bob, run.z);
+    this.camera.rotation.set(me.pitch, me.yaw, 0);
+    if (!this.selfie) return;
+    const { r, dx, dz } = this.selfie;
+    this.self.position.set(run.x, run.y, run.z);
+    this.camera.position.set(run.x + dx * r, run.y + 1.45, run.z + dz * r);
+    this.camera.lookAt(run.x, run.y + 1.05, run.z);
+    this.animate(this.self, dt, false);
+  }
+
+  mazeFrame(dt, t, me, players) {
     const cx = Math.floor(me.x / CELL), cz = Math.floor(me.z / CELL);
     if (!this.builtAt || this.builtAt[0] !== cx || this.builtAt[1] !== cz) this.rebuild(cx, cz);
 
@@ -631,29 +695,31 @@ export class View {
       h.userData.spin.rotation.y = t * 1.3;
       h.userData.spin.position.y = h.userData.lift + Math.sin(t * 2 + h.position.x) * 0.07;
     }
+    for (const m of this.portalMeshes) m.visible = Math.abs(m.position.x - me.x) < VIEW * CELL && Math.abs(m.position.z - me.z) < VIEW * CELL;
+  }
+
+  friends(dt, me, players) {
+    const run = this.course?.run;
     for (const p of players.values()) {
       const g = this.others.get(p.id);
       if (!g) continue;
+      // Friends on a course are seen by those on the same one.
+      const here = run ? p.course?.[0] === run.course : !p.course;
+      if (!here) { g.visible = false; continue; }
+      if (g.parent !== this.scene) this.scene.add(g);
+      let { x, y = 0, z } = p;
+      if (run) { const a = run.at(run.parts[p.course[1]]); x = a[0] + p.course[2]; y = a[1] + p.course[3]; z = a[2] + p.course[4]; }
       const s = 1 - Math.exp(-dt * 12);
-      if (Math.hypot(p.x - g.position.x, p.z - g.position.z) > 6) g.position.set(p.x, 0, p.z);
-      g.position.x += (p.x - g.position.x) * s;
-      g.position.z += (p.z - g.position.z) * s;
+      if (Math.hypot(x - g.position.x, z - g.position.z) > 6) g.position.set(x, y, z);
+      g.position.x += (x - g.position.x) * s;
+      g.position.z += (z - g.position.z) * s;
       g.rotation.y += Math.atan2(Math.sin(p.yaw - g.rotation.y), Math.cos(p.yaw - g.rotation.y)) * s;
       const u = g.userData;
       if (p.moving) u.dance = null;
-      g.position.y += ((p.y ?? 0) - g.position.y) * s;
+      g.position.y += (y - g.position.y) * s;
       this.animate(g, dt, p.moving);
-      g.visible = Math.hypot(g.position.x - me.x, g.position.z - me.z) > 0.55; // never look out from inside a friend
-    }
-    this.effects = this.effects.filter((e) => { e.age += dt; return e.update(e.age, dt); });
-    this.renderer.render(this.scene, this.camera);
-
-    // On a slow device, give up some sharpness rather than smoothness.
-    this.slow = (this.slow ?? 0) * 0.98 + (dt > 0.024 ? 0.02 : 0);
-    if (this.slow > 0.7 && this.renderer.getPixelRatio() > 1) {
-      this.renderer.setPixelRatio(Math.max(1, this.renderer.getPixelRatio() - 0.25));
-      this.resize();
-      this.slow = 0;
+      const eye = run ?? me;
+      g.visible = Math.hypot(g.position.x - eye.x, g.position.z - eye.z) > 0.55; // never look out from inside a friend
     }
   }
 }

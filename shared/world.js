@@ -1,6 +1,7 @@
 // The labyrinth: generation, (de)serialisation and grid queries.
 // Runs unchanged in Node and in the browser.
 import { CELL, WALL_T, PILLAR, SHAPES, TEDDY_NAMES } from './game.js';
+import { placePortals } from './courses.js';
 import { placeGates } from './gates.js';
 
 export const N = 1, E = 2, S = 4, W = 8;
@@ -51,6 +52,7 @@ export class World {
       this.doorAt.set(`${this.idx(d.x + dir.dx, d.z + dir.dz)}:${dir.opp}`, d);
     }
     this.setGates([]);
+    this.setPortals([]);
     this.roomOf = new Map();
     for (const r of rooms) {
       for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) this.roomOf.set(this.idx(x, z), r.id);
@@ -66,6 +68,12 @@ export class World {
       this.gateAt.set(`${this.idx(g.x, g.z)}:${g.dir}`, g);
       this.gateAt.set(`${this.idx(g.bx, g.bz)}:${DIRS.find((q) => q.bit === g.dir).opp}`, g);
     }
+  }
+
+  // Pictures that lead to the jumping courses (courses.js).
+  setPortals(portals) {
+    this.portals = portals;
+    this.portalAt = new Map(portals.map((p) => [`${this.idx(p.x, p.z)}:${p.dir}`, p]));
   }
 
   idx(x, z) { return z * this.size + x; }
@@ -177,6 +185,7 @@ export class World {
   static deserialize(o) {
     const w = new World({ ...o, cells: fromB64(o.cells), zones: fromB64(o.zones) });
     w.setGates(placeGates(w));
+    w.setPortals(placePortals(w));
     return w;
   }
 }
