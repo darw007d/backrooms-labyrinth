@@ -1,0 +1,18 @@
+{
+  "name": "backrooms-labyrinth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A kid-friendly, multiplayer, first-person Backrooms labyrinth",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "build:artifact": "node scripts/build-artifact.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "ws": "8.23.4"
+  }
+}

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Labyrinth">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<title>Backrooms Labyrinth</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" data-tl="view" aria-label="First-person view of the labyrinth"></canvas>
+
+<div id="wash"></div>
+
+<div id="hud" hidden>
+  <div id="crosshair"></div>
+  <div id="map-box">
+    <button id="map-btn" data-tl="openMap" type="button" aria-label="Open the big map"><canvas id="minimap" width="440" height="440"></canvas></button>
+    <div id="place"></div>
+  </div>
+  <div id="bag">
+    <div id="keys"></div>
+    <div class="stat">🧸 <span id="teddies">0</span></div>
+    <div class="stat">🗺️ <span id="explored">0%</span></div>
+    <div class="stat">🎩 <span id="hats">0</span></div>
+    <div class="stat">🌀 <span id="ways">0</span></div>
+    <div id="friends"></div>
+  </div>
+  <div id="unsaved" data-tl="notSavedLabel" role="img" aria-label="Not being saved">💾<b>✖</b></div>
+  <div id="prompt" role="status"></div>
+  <div id="toasts" role="status"></div>
+  <button id="pause-btn" data-tl="pause" class="round touch" type="button" aria-label="Pause">⏸</button>
+  <div id="stick" class="touch"><i></i></div>
+  <button id="jump" data-tl="jump" class="round touch" type="button" aria-label="Jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v8H9v-8H4z"/></svg></button>
+  <button id="talk" data-tl="talk" class="round touch" type="button" aria-label="Talk to friends">💬</button>
+  <button id="selfie" data-tl="selfie" class="round touch" type="button" aria-label="Selfie and dance">🤳</button>
+  <div id="selfie-bar" hidden></div>
+  <div id="course-bar" role="group" data-tl="courseBar" aria-label="Jumping course"></div>
+  <button id="use" data-tl="use" type="button" aria-label="Open the secret door" hidden><canvas width="160" height="160"></canvas></button>
+  <div id="emotes" hidden></div>
+  <div id="help" class="mouse" data-t="help">
+    <kbd>1</kbd>–<kbd>5</kbd> talk &nbsp; <kbd>M</kbd> map &nbsp; <kbd>C</kbd> selfie &nbsp; <kbd>Esc</kbd> pause
+  </div>
+</div>
+
+<div id="puzzle" class="screen" hidden>
+  <section class="card">
+    <button class="close" data-tl="closeIt" type="button" aria-label="Close">✖</button>
+    <div class="dots"></div>
+    <div class="pads"></div>
+    <div class="row"><button class="again" data-tl="again" type="button" aria-label="Hear the tune again">🔁 👂</button><span class="helper" hidden>👻 👉 ✨</span></div>
+    <div class="levels" role="group" data-tl="tuneLength" aria-label="How long is the tune?"></div>
+  </section>
+</div>
+
+<div id="bigmap" hidden>
+  <p data-t="mapHow">👆 Tap a picture to fly there. Find more of them in the labyrinth!</p>
+  <canvas id="bigmap-canvas"></canvas>
+  <button id="map-close" data-t="back" class="big" type="button">Back to the labyrinth</button>
+</div>
+
+<main id="menu" class="screen">
+  <div class="langs" role="group" aria-label="Language / Langue"></div>
+  <h1 data-t="title">Backrooms <span>Labyrinth</span></h1>
+  <p class="tagline" data-t="tagline">A huge, humming, slightly silly maze. Things jump out. Nothing bites.</p>
+  <div class="cards">
+    <section class="card">
+      <h2 data-t="youAre">You are</h2>
+      <div id="who"><span id="dot"></span><strong id="who-name"></strong></div>
+      <button id="reroll" data-t="reroll" type="button">🎲 Another name</button>
+      <div id="colors" data-tl="colours" role="group" aria-label="Suit colour"></div>
+      <h2 data-t="howSpooky">How spooky?</h2>
+      <div class="choices" id="scare-menu"></div>
+    </section>
+    <section class="card">
+      <button id="create" data-t="create" class="big" type="button">▶ New labyrinth</button>
+      <form id="join">
+        <label for="code" data-t="code">👫 Join friends with their code</label>
+        <div class="row"><input id="code" placeholder="TIGER-KITE-482" autocomplete="off" spellcheck="false" maxlength="40" required><button data-t="join">Join</button></div>
+      </form>
+      <div id="saves"></div>
+      <details id="elsewhere">
+        <summary data-t="another">Continue from another device</summary>
+        <form id="resume">
+          <label for="r-world" data-t="worldCode">Labyrinth code</label><input id="r-world" autocomplete="off" spellcheck="false" maxlength="40" required>
+          <label for="r-key" data-t="playerCode">Your explorer code</label><input id="r-key" autocomplete="off" spellcheck="false" maxlength="50" required>
+          <button data-t="resume">Continue</button>
+        </form>
+      </details>
+      <p id="menu-error" role="alert"></p>
+    </section>
+  </div>
+</main>
+
+<div id="pause" class="screen" hidden>
+  <section class="card">
+    <h2 id="pause-title">Ready?</h2>
+    <p class="not-saved" data-t="notSaved">⚠️ Your exploration is not being saved. This Claude account may only look at the game, or the internet is gone. Ask a grown-up to sign in with the account that made the game.</p>
+    <button id="play" data-t="explore" class="big" type="button">▶ Explore</button>
+    <p class="touch" data-t="thumbs">Left thumb walks, and runs if you push further. Right thumb looks around.</p>
+    <div class="controls mouse">
+      <div data-t="wasd"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (same keys on every keyboard layout)</div>
+      <div data-t="arrows"><kbd>↑</kbd><kbd>↓</kbd> walk &nbsp; <kbd>←</kbd><kbd>→</kbd> turn, no mouse needed</div>
+      <div data-t="others"><kbd>Shift</kbd> run &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>E</kbd> or click: secret door</div>
+    </div>
+    <p id="invite"><span data-t="invite">👫 Friends can join with</span> <output id="p-world"></output></p>
+    <button id="share" data-t="share" type="button">Send the link to a friend</button>
+    <h3 data-t="howSpooky">How spooky?</h3>
+    <div class="choices" id="scare-pause"></div>
+    <label class="row">🔊 <input aria-label="Sound" data-tl="sound" id="volume" type="range" min="0" max="100"></label>
+    <p class="quiet" data-t="saved">Everything is saved by itself, all the time.</p>
+    <details id="grown-ups"><summary data-t="grownUps">For grown-ups: continue on another device</summary>
+      <p><span data-t="grownUpsHow">On the start page there, choose “Continue from another device” and type the labyrinth code and this explorer code. Keep it private:</span> <output id="p-key"></output></p>
+    </details>
+    <button id="leave" data-t="leave" type="button">Leave the labyrinth</button>
+    <div class="langs" role="group" aria-label="Language / Langue"></div>
+  </section>
+</div>
+
+<div id="offline" class="screen" hidden><section class="card"><h2 data-t="lights">The lights went out for a second...</h2><p data-t="wayBack">Finding the way back in. Your exploration is saved.</p></section></div>
+
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
