@@ -593,7 +593,7 @@ function portalInReach() {
 }
 
 // A wave of blue that goes away by itself.
-function wash() { const w = $('wash'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); }
+function wash(light = false) { const w = $('wash'); w.classList.remove('go'); w.classList.toggle('light', light); void w.offsetWidth; w.classList.add('go'); }
 
 function startRun(portal) {
   const again = diveAfter?.portal === portal ? diveAfter.at : 0;
@@ -602,10 +602,10 @@ function startRun(portal) {
   const level = Math.min(2, Math.max(0, store.get('jumps', 0) | 0));
   game.portal = portal;
   game.run = new Run(game.world.portals[portal].course, level, again);
-  Object.assign(game.me, { yaw: game.run.face, pitch: -0.3, y: 0, vy: 0, bob: 0 });
+  Object.assign(game.me, { yaw: game.run.face, facing: game.run.face, pitch: -0.3, y: 0, vy: 0, bob: 0 });
   wash();
   sounds.splash();
-  view.enterCourse(game.run, game.found);
+  view.enterCourse(game.run, game.found, game.me);
   $('bigmap').hidden = true;
   $('place').textContent = '';
   document.body.classList.add('course');
@@ -629,7 +629,7 @@ function surface() { send({ t: 'surface' }); endRun(); wash(); sounds.whoosh(); 
 function again() {
   const { run, me } = game;
   game.run = view.course.run = new Run(run.course, run.level);
-  me.yaw = game.run.face; me.pitch = -0.3;
+  me.yaw = me.facing = game.run.face; me.pitch = -0.3;
   wash();
   drawCourse();
 }
@@ -660,34 +660,44 @@ function hopAlong(dt) {
   const { me, run } = game;
   const [vx, vz] = playing ? intent(dt) : [0, 0];
   const low = run.on >= 0;
+  me.pitch = Math.min(0.3, me.pitch);
+  if (vx || vz) me.facing = Math.atan2(-vx, -vz);
+  run.face = me.facing;
+  // On a tablet the camera turns along by itself while the other thumb is not looking around:
+  // towards the next stone on the easiest level, with the walk on the others.
+  if (playing && touch.stick && !touch.look && low) {
+    const n = run.parts[run.last + 1], a = n && run.at(n);
+    const off = a ? Math.atan2(-(a[0] - run.x), -(a[2] - run.z)) - me.yaw : 0, by = Math.atan2(Math.sin(off), Math.cos(off));
+    if (run.level === 0 && touch.y > 0.5 && Math.abs(by) < 1.6) me.yaw += by * Math.min(1, dt * 2);
+    else if (run.level > 0) me.yaw -= touch.x * 0.7 * dt;
+  }
   run.step(dt, vx, vz);
   me.moving = playing && !!(vx || vz);
   if (me.moving && low) {
     const total = Math.hypot(vx, vz) * dt;
     stepped += total;
-    me.bob = Math.sin(stepped * 3.6) * 0.03;
     if (Math.floor(stepped / 1.75) !== Math.floor((stepped - total) / 1.75)) sounds.step();
-  } else me.bob *= 0.8;
+  }
   for (const e of run.events.splice(0)) {
     if (e === 'jump') sounds.jump();
     if (e === 'boing' || e === 'swept') { sounds.boing(); if (e === 'boing') view.course.boing(); }
     if (e === 'creak') sounds.creak();
     if (e === 'pop') sounds.pop();
     if (e === 'splash') {
-      sounds.splash(); wash();
+      sounds.splash(); wash(true);
       view.confetti(run.x, run.y + 0.1, run.z, (c, f) => c.setHSL(0.53, 0.8, 0.6 + f * 0.35));
     }
-    if (e === 'back') { me.yaw = run.face; me.pitch = -0.3; }
+    if (e === 'back' || e === 'pop') { me.yaw = me.facing = run.face; me.pitch = -0.3; }
     if (e === 'finish') { sayWhere(); send({ t: 'finish', level: run.level }); drawCourse(); }
   }
   // Show where a jump straight ahead would land, on the levels that help.
   me.aim = null;
   if (run.level < 2 && run.on >= 0) {
-    const p = run.aim(-Math.sin(me.yaw), -Math.cos(me.yaw));
+    const p = run.aim(-Math.sin(me.facing), -Math.cos(me.facing));
     if (p) me.aim = run.at(p);
   }
 }
-const sayWhere = () => send({ t: 'hop', w: game.run.where(), yaw: +game.me.yaw.toFixed(3), moving: game.me.moving });
+const sayWhere = () => send({ t: 'hop', w: game.run.where(), yaw: +game.me.facing.toFixed(3), moving: game.me.moving });
 
 // Stop walking for something on the screen, without the pause card.
 function hold() {

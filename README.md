@@ -57,7 +57,7 @@ In this version each page runs the rules for its own explorer.
     the plate and holds the door.
 - **Six jumping courses**, behind 18 pictures on the walls: stepping stones, rafts, sinking cakes, bouncy mushrooms, lights that
   come and go, and a mix with turning brooms. A course is a place of its own: in the labyrinth the explorer stays at the
-  picture, so nothing there is moved or blocked. A fall is a splash and a new try from the last safe stone. Each player picks the
+  picture, so nothing there is moved or blocked. Courses are seen from behind the explorer, the labyrinth never is. A fall is a splash and a new try from the last safe stone. Each player picks the
   help: 🐣 jumps fly to the next stone and nobody walks off an edge, 🦊 a ring shows the next stone, 🐉 no help. After a few
   falls a bubble offers a ride to the next safe stone. Every course gives a hat, and a star for each level.
 - **Selfies**: the view turns round to show your explorer, with four dances and the hats found so far. Friends see both.

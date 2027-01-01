@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CELL, COLORS, EMOTES, PILLAR, PLATE_R, WALL_H, WALL_T } from '../shared/game.js';
 import { CourseView } from './courseview.js';
-import { hasHat, isSolved } from '../shared/gates.js';
+import { hasHat, isSolved, wornHat } from '../shared/gates.js';
 import { playerName, t } from '../shared/lang.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
 import { ceilingTexture, floorTextures, gateTexture, labelTexture, portalTexture, secretDoorTexture, wallTextures } from './textures.js';
@@ -176,16 +176,22 @@ export class View {
     });
   }
 
-  enterCourse(run, found) {
+  // Courses are seen from behind the explorer, so that jumps are easy to judge. The labyrinth never is.
+  enterCourse(run, found, me) {
     this.leaveCourse();
     this.course = new CourseView(run, found, { walls: this.walls, floors: this.floors, ceiling: this.ceiling });
     this.scene = this.course.scene;
+    this.self = this.avatar({ look: me.look, hat: wornHat(found) });
+    this.scene.add(this.self);
+    this.back = null;
     this.renderer.compile(this.scene, this.camera);
   }
 
   leaveCourse() {
     if (!this.course) return;
     for (const g of this.others.values()) if (g.parent === this.scene) this.maze.add(g);
+    this.self.removeFromParent();
+    this.self = this.selfie = null;
     this.course.dispose();
     this.course = null;
     this.scene = this.maze;
@@ -450,7 +456,7 @@ export class View {
 
   // Swing the camera round to look at the explorer. Returns false where there is no room for it.
   startSelfie(me, hat) {
-    if (this.course) return this.pose({ r: 2.8, dx: -Math.sin(me.yaw), dz: -Math.cos(me.yaw) }, me, hat);
+    if (this.course) { this.selfie = { r: 2.8, dx: -Math.sin(me.facing), dz: -Math.cos(me.facing) }; return true; }
     const c = [Math.floor(me.x / CELL), Math.floor(me.z / CELL)];
     let best = null;
     for (let k = 0; k < 8; k++) {
@@ -476,8 +482,10 @@ export class View {
   }
 
   stopSelfie() {
+    this.selfie = null;
+    if (this.course) return; // there the explorer is always on the screen
     this.self?.removeFromParent();
-    this.self = this.selfie = null;
+    this.self = null;
   }
 
   addPlayer(p) {
@@ -632,14 +640,31 @@ export class View {
   courseFrame(dt, t, me) {
     const { run } = this.course;
     this.course.frame(dt, t, me.aim);
-    this.camera.position.set(run.x, run.y + 1.5 + me.bob, run.z);
+    const { self } = this, { body } = self.userData;
+    if (me.moving) self.userData.dance = null;
+    self.position.set(run.x, run.y, run.z);
+    self.rotation.y += Math.atan2(Math.sin(me.facing - self.rotation.y), Math.cos(me.facing - self.rotation.y)) * (1 - Math.exp(-dt * 14));
+    this.animate(self, dt, me.moving && run.on >= 0);
+    if (run.wet) { body.rotation.x = -Math.min(1.3, run.wet * 4); body.rotation.y = run.wet * 5; } // flop
+    else if (run.knocked) body.rotation.x = run.knocked * 11.4; // one somersault
+    else if (run.on < 0 && !run.ride) body.rotation.x = Math.max(-0.25, Math.min(0.25, -run.vy * 0.04));
+
+    if (this.selfie) {
+      const { r, dx, dz } = this.selfie;
+      this.camera.position.set(run.x + dx * r, run.y + 1.45, run.z + dz * r);
+      this.camera.lookAt(run.x, run.y + 1.05, run.z);
+      this.back = null;
+      return;
+    }
+    // Behind and above, closer where something is in the way. It follows jumps softly.
+    const y = run.y + 1.35;
+    this.back ??= { y, r: 4.6 };
+    this.back.y += (y - this.back.y) * (1 - Math.exp(-dt * 9));
+    const room = this.course.room([run.x, this.back.y, run.z], me.yaw, me.pitch, 4.6);
+    this.back.r = Math.min(room, this.back.r + dt * 4);
+    const flat = Math.cos(me.pitch) * this.back.r;
+    this.camera.position.set(run.x + Math.sin(me.yaw) * flat, this.back.y - Math.sin(me.pitch) * this.back.r, run.z + Math.cos(me.yaw) * flat);
     this.camera.rotation.set(me.pitch, me.yaw, 0);
-    if (!this.selfie) return;
-    const { r, dx, dz } = this.selfie;
-    this.self.position.set(run.x, run.y, run.z);
-    this.camera.position.set(run.x + dx * r, run.y + 1.45, run.z + dz * r);
-    this.camera.lookAt(run.x, run.y + 1.05, run.z);
-    this.animate(this.self, dt, false);
   }
 
   mazeFrame(dt, t, me, players) {
@@ -718,7 +743,7 @@ export class View {
       if (p.moving) u.dance = null;
       g.position.y += (y - g.position.y) * s;
       this.animate(g, dt, p.moving);
-      const eye = run ?? me;
+      const eye = this.camera.position;
       g.visible = Math.hypot(g.position.x - eye.x, g.position.z - eye.z) > 0.55; // never look out from inside a friend
     }
   }

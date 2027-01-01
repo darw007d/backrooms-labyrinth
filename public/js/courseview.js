@@ -33,6 +33,8 @@ export class CourseView {
       return m;
     };
     const mid = -len / 2 + 10, top = WATER + TALL;
+    this.south = mid + len / 2;
+    this.north = mid - len / 2;
     for (const s of [-1, 1]) {
       plane(len, TALL, walls[zone], 4, 3, (m) => { m.position.set(s * HALL, WATER + TALL / 2, mid); m.rotation.y = -s * Math.PI / 2; });
       plane(HALL * 2, TALL, walls[zone], 4, 3, (m) => { m.position.set(0, WATER + TALL / 2, mid + (s * len) / 2); m.rotation.y = s > 0 ? Math.PI : 0; });
@@ -55,6 +57,10 @@ export class CourseView {
     };
     this.shadow = flat(new THREE.CircleGeometry(0.33, 20), '#10202a', 0.45);
     this.ring = flat(new THREE.RingGeometry(0.5, 0.72, 28), '#ffffff', 0.9);
+
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), new THREE.MeshPhongMaterial({ color: '#c5f6fa', transparent: true, opacity: 0.35, shininess: 120, depthWrite: false }));
+    this.bubble.visible = false;
+    this.scene.add(this.bubble);
 
     const end = parts.at(-1);
     this.prize = makeHat(courseHat(run.course));
@@ -131,6 +137,21 @@ export class CourseView {
     return g;
   }
 
+  // How far back from a point the camera can go, looking along (yaw, pitch), before it is in a wall, the water or a stone.
+  room([x, y, z], yaw, pitch, most) {
+    const flat = Math.cos(pitch), dx = Math.sin(yaw) * flat, dy = -Math.sin(pitch), dz = Math.cos(yaw) * flat;
+    const near = this.run.parts.filter((p) => this.run.outside(p, x, z) < most);
+    for (let r = 0.8; r < most; r += 0.2) {
+      const X = x + dx * r, Y = y + dy * r, Z = z + dz * r;
+      if (Math.abs(X) > HALL - 0.4 || Y < WATER + 0.35 || Y > WATER + TALL - 0.5 || Z > this.south - 0.4 || Z < this.north + 0.4) return r - 0.2;
+      for (const p of near) {
+        const top = this.run.at(p)[1];
+        if (this.run.there(p) && Y < top + 0.2 && Y > top - 1.6 && this.run.outside(p, X, Z) < 0.2) return r - 0.2;
+      }
+    }
+    return most;
+  }
+
   // Squash the mushroom that somebody lands on.
   boing() { this.squash = { i: this.run.last, age: 0 }; }
 
@@ -165,6 +186,8 @@ export class CourseView {
     }
     this.shadow.visible = !run.wet;
     this.shadow.position.set(run.x, (under ?? WATER) + 0.03, run.z);
+    this.bubble.visible = !!run.ride;
+    this.bubble.position.set(run.x, run.y + 0.85, run.z);
     this.ring.visible = !!aim;
     if (aim) {
       const [x, y, z] = aim;
