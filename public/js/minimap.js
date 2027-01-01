@@ -3,6 +3,7 @@ import { CELL, COLORS, SEEN, UNKNOWN } from '../shared/game.js';
 import { DIRS } from '../shared/world.js';
 import { isCleared } from '../shared/courses.js';
 import { isSolved } from '../shared/gates.js';
+import { WAY_ICONS, knowsWay } from '../shared/waypoints.js';
 import { drawShape } from './shapes.js';
 
 const PX = 12; // pixels per cell on the hidden full-size map
@@ -45,6 +46,7 @@ export class MiniMap {
 
   // Draw the part of the map around (cx, cz) metres; `cells` is the visible width.
   draw(canvas, state, cx, cz, cells, { round = false } = {}) {
+    this.taps = []; // where the found waypoints are on this canvas
     const c = canvas.getContext('2d'), size = canvas.width, h = canvas.height;
     const s = size / cells; // screen pixels per cell
     const at = (x, z) => [size / 2 + ((x - cx) / CELL) * s, h / 2 + ((z - cz) / CELL) * s];
@@ -104,6 +106,21 @@ export class MiniMap {
       c.stroke();
     }
 
+    // Waypoints. On the big map they are as large as a thumb needs.
+    for (const q of this.world.waypoints) {
+      const mine = knowsWay(state.found, q.id);
+      if (!mine && this.known[this.world.idx(q.x, q.z)] === UNKNOWN) continue;
+      const [x, y] = at(mid(q.x), mid(q.z)), R = !mine ? r * 1.2 : round ? 17 : 19;
+      if (x < -R || y < -R || x > size + R || y > h + R) continue;
+      c.beginPath(); c.arc(x, y, R, 0, 7);
+      c.fillStyle = mine ? '#fffbe6' : 'rgb(29 24 8 / .55)'; c.fill();
+      c.lineWidth = mine ? 4 : 2; c.strokeStyle = mine ? '#12b886' : '#adb5bd'; c.stroke();
+      c.font = `${mine ? R * 1.25 : R * 1.5}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = mine ? '#000' : '#fff';
+      c.fillText(mine ? WAY_ICONS[q.id] : '?', x, y + 1);
+      c.textBaseline = 'alphabetic';
+      if (mine) this.taps.push({ id: q.id, x, y });
+    }
+
     const now = performance.now();
     for (const p of state.players.values()) {
       const cell = this.world.idx(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
@@ -132,6 +149,13 @@ export class MiniMap {
     }
   }
 
+  // The found waypoint under a finger, if any.
+  tapped(x, y) {
+    const far = (o) => Math.hypot(o.x - x, o.y - y);
+    const best = this.taps.reduce((a, b) => (a && far(a) <= far(b) ? a : b), null);
+    return best && far(best) < 40 ? best.id : null;
+  }
+
   // Everything explored so far, as large as fits.
   drawAll(canvas, state) {
     const w = this.world.size;
@@ -142,7 +166,8 @@ export class MiniMap {
       x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); z0 = Math.min(z0, z); z1 = Math.max(z1, z + 1);
     });
     const ratio = canvas.width / canvas.height;
-    const cells = Math.max(20 * ratio, x1 - x0 + 3, (z1 - z0 + 3) * ratio);
+    const room = (px) => px / (px - 48); // so that no picture is cut off at the edge
+    const cells = Math.max(20 * ratio, (x1 - x0 + 1) * room(canvas.width), (z1 - z0 + 1) * ratio * room(canvas.height));
     this.draw(canvas, state, ((x0 + x1) / 2) * CELL, ((z0 + z1) / 2) * CELL, cells);
   }
 }

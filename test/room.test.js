@@ -5,6 +5,7 @@ import { Store } from '../server/store.js';
 import { Room, SCARE_KINDS } from '../shared/room.js';
 import { World, generateWorld, cellCentre, cellOf, DIRS } from '../shared/world.js';
 import { COURSES, courseHat, hasDone } from '../shared/courses.js';
+import { knowsWay } from '../shared/waypoints.js';
 import { hasHat, isSolved } from '../shared/gates.js';
 import { SEEN, FROM_PARCHMENT } from '../shared/game.js';
 
@@ -304,4 +305,40 @@ test('a jumping course: in at the picture, out at the same place, and the hat on
   const saved = store.getPlayer('T', 'hash0');
   assert.deepEqual([saved.x, saved.z], at);
   assert.ok(hasHat(saved.found, courseHat(q.course)));
+});
+
+test('waypoints: found by walking there, and only then a place to teleport to', () => {
+  const { room, store, join } = setup();
+  const p = join(), w = room.world;
+  assert.equal(w.waypoints.length, 24);
+  assert.ok(knowsWay(p.found, p.entry), 'the way in is known from the start');
+  const near = w.distances(w.entries[p.entry].x, w.entries[p.entry].z), id = w.waypoints.slice(8).sort((a, b) => near[w.idx(a.x, a.z)] - near[w.idx(b.x, b.z)])[0].id, q = w.waypoints[id];
+  const from = [p.x, p.z];
+  for (const bad of [id, -1, 99, null, 'x']) room.handle(p, { t: 'warp', way: bad });
+  assert.deepEqual([p.x, p.z], from, 'not before it is found');
+  walkTo(room, p, q.x, q.z);
+  assert.ok(got(p, 'way').some((m) => m.way === id));
+  room.handle(p, { t: 'warp', way: p.entry });
+  assert.deepEqual([cellOf(p.x), cellOf(p.z)], [w.entries[p.entry].x, w.entries[p.entry].z]);
+  // A step that was on its way from the old place does not undo it.
+  room.handle(p, { t: 'move', x: cellCentre(q.x), z: cellCentre(q.z), yaw: 0 });
+  assert.deepEqual([cellOf(p.x), cellOf(p.z)], [w.entries[p.entry].x, w.entries[p.entry].z]);
+  assert.ok(got(p, 'pos').length > 0);
+  room.handle(p, { t: 'warp', way: id });
+  assert.deepEqual([cellOf(p.x), cellOf(p.z)], [q.x, q.z]);
+  room.leave(p);
+  assert.ok(knowsWay(store.getPlayer('T', 'hash0').found, id), 'kept');
+});
+
+test('waypoints are spread out, stay where they are, and never stand on anything else', () => {
+  for (const seed of [1, 5, 11, 2024]) {
+    const layout = generateWorld(seed).serialize(), w = World.deserialize(layout);
+    assert.deepEqual(w.waypoints, World.deserialize(layout).waypoints);
+    const taken = new Set([...w.items, ...w.gates, ...w.portals, ...w.doors, ...w.gates.flatMap((g) => [{ x: g.bx, z: g.bz }, { x: g.px, z: g.pz }])].map((o) => w.idx(o.x, o.z)));
+    const dist = w.distances(w.entries[0].x, w.entries[0].z);
+    for (const q of w.waypoints) {
+      assert.ok(!taken.has(w.idx(q.x, q.z)) && dist[w.idx(q.x, q.z)] >= 0);
+      assert.ok(w.waypoints.every((o) => o === q || Math.hypot(o.x - q.x, o.z - q.z) >= 12), 'far apart');
+    }
+  }
 });

@@ -2,6 +2,7 @@
 // Runs unchanged in Node and in the browser.
 import { CELL, WALL_T, PILLAR, SHAPES, TEDDY_NAMES } from './game.js';
 import { placePortals } from './courses.js';
+import { placeWaypoints } from './waypoints.js';
 import { placeGates } from './gates.js';
 
 export const N = 1, E = 2, S = 4, W = 8;
@@ -53,6 +54,7 @@ export class World {
     }
     this.setGates([]);
     this.setPortals([]);
+    this.waypoints = [];
     this.roomOf = new Map();
     for (const r of rooms) {
       for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) this.roomOf.set(this.idx(x, z), r.id);
@@ -186,6 +188,7 @@ export class World {
     const w = new World({ ...o, cells: fromB64(o.cells), zones: fromB64(o.zones) });
     w.setGates(placeGates(w));
     w.setPortals(placePortals(w));
+    w.waypoints = placeWaypoints(w);
     return w;
   }
 }

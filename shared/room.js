@@ -4,6 +4,7 @@ import {
 } from './game.js';
 import { gainHat, hasHat, isSolved, markSolved, wear, wornHat } from './gates.js';
 import { COURSES, PORTAL_DIST, cleanWhere, courseHat, hasDone, markDone } from './courses.js';
+import { WAY_DIST, knowsWay, landing, learnWay } from './waypoints.js';
 import { DIRS, World, cellCentre, cellOf, parchmentCells, toB64 } from './world.js';
 
 const DOOR_OPEN_MS = 20_000;
@@ -77,6 +78,7 @@ export class Room {
     // A door may have shut since the last visit, but nobody can be inside a wall:
     // positions are always inside a cell, and secret doors open from the inside.
     this.players.set(p.id, p);
+    learnWay(p.found, p.entry); // where the explorer came in
     send({
       t: 'welcome', code: this.code, world: this.layout, open: [...this.world.openDoors], gates: [...this.world.openGates],
       you: {
@@ -111,6 +113,7 @@ export class Room {
       case 'solve': return this.pull(p, m.gate, true);
       case 'pull': return this.pull(p, m.gate, false);
       case 'hat': return this.wearHat(p, m.hat);
+      case 'warp': return this.warp(p, m.way);
       case 'dive': return this.dive(p, m.portal);
       case 'hop': return this.hop(p, m);
       case 'finish': return this.finish(p, m.level);
@@ -187,6 +190,13 @@ export class Room {
         }
       }
       if (it.kind === 'teddy') this.broadcast({ t: 'cheer', id: p.id, item: it.id }, p);
+    }
+    for (const q of this.world.waypoints) {
+      if (q.x !== cx || q.z !== cz || knowsWay(p.found, q.id)) continue;
+      if (Math.hypot(cellCentre(cx) - p.x, cellCentre(cz) - p.z) > WAY_DIST) continue;
+      learnWay(p.found, q.id);
+      p.dirty = true;
+      p.send({ t: 'way', way: q.id });
     }
     for (const g of this.world.gates) {
       if (g.bx !== cx || g.bz !== cz || !isSolved(p.found, g.id) || hasHat(p.found, g.id)) continue;
@@ -266,6 +276,17 @@ export class Room {
       // A team door is won when somebody gets through.
       if (w.openGates.has(g.id) && all.some((p) => cellOf(p.x) === g.bx && cellOf(p.z) === g.bz)) this.win(g);
     }
+  }
+
+  // Teleport to a waypoint this explorer has found.
+  warp(p, id) {
+    const q = this.world.waypoints.find((o) => o.id === id);
+    if (!q || p.course || !knowsWay(p.found, id)) return;
+    [p.x, p.z] = landing(q);
+    p.y = 0; p.moving = false; p.ambush = null; p.steps = 0;
+    p.dirty = true;
+    p.send({ t: 'warp', way: id, x: p.x, z: p.z });
+    this.arrive(p);
   }
 
   // --- Jumping courses (courses.js) ---

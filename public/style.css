@@ -75,6 +75,7 @@ kbd { display: inline-block; min-width: 1.6em; text-align: center; font: inherit
 #help { position: absolute; right: 16px; bottom: 16px; font-size: .95rem; }
 #help kbd { text-shadow: none; }
 #bigmap { position: fixed; inset: 0; background: rgb(29 24 8 / .93); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+#bigmap p { margin: 0; font-size: 1.1rem; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* Controls that match the device in use */

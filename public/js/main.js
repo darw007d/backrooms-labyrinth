@@ -12,6 +12,7 @@ import { Touch } from './touch.js';
 import { LEVELS, Puzzle } from './puzzle.js';
 import { playScare } from './scares.js';
 import { drawShape } from './shapes.js';
+import { WAY_ICONS, learnWay, waysOf } from '../shared/waypoints.js';
 import { pauseAudio, setVolume, sounds, startAudio } from './audio.js';
 
 // The same game runs from our own server, or as a claude.ai artifact (see scripts/build-artifact.js).
@@ -293,6 +294,19 @@ const handlers = {
     if (!ok && !document.body.classList.contains('unsaved')) toast(t().notSaving, '⚠️', '💾');
     document.body.classList.toggle('unsaved', !ok);
   },
+  way: ({ way }) => {
+    learnWay(game.found, way);
+    view.lightWays(game.found);
+    sounds.found();
+    toast(t().foundWay, WAY_ICONS[way], '🗺️');
+    drawBag();
+  },
+  warp: ({ way, x, z }) => {
+    Object.assign(game.me, { x, z, y: 0, vy: 0 });
+    wash(true);
+    sounds.whoosh();
+    toast(t().warped, WAY_ICONS[way]);
+  },
   dive: ({ portal }) => startRun(portal),
   cleared: ({ course, level, first }) => {
     markDone(game.found, course, level);
@@ -412,6 +426,7 @@ function drawBag() {
   const teddies = game.world.items.filter((i) => i.kind === 'teddy');
   $('teddies').textContent = `${teddies.filter((i) => game.found.has(i.id)).length} / ${teddies.length}`;
   $('hats').textContent = `${hatsOf(game.found).length} / ${game.world.gates.length + COURSE_COUNT}`;
+  $('ways').textContent = `${waysOf(game.found).length} / ${game.world.waypoints.length}`;
   $('explored').textContent = t().percent((100 * game.map.seenCount) / game.map.total);
 }
 
@@ -440,7 +455,21 @@ function toast(text, ...icons) {
 
 const keys = new Set();
 const jump = () => { if (playing && game.run) game.run.jump(); else if (playing && game.me.y === 0) { game.me.vy = JUMP_SPEED; sounds.jump(); } };
-const toggleMap = () => { if (playing && !game.run) $('bigmap').hidden = !$('bigmap').hidden; };
+function toggleMap() {
+  if (!playing || game.run) return;
+  const open = $('bigmap').hidden;
+  $('bigmap').hidden = !open;
+  // The mouse is needed to choose a waypoint, and then to look around again.
+  if (open && document.pointerLockElement) { letGo = true; document.exitPointerLock(); }
+  if (!open && !byTouch()) lock();
+}
+// A tap on a waypoint found earlier teleports there.
+function tapMap(e) {
+  const box = $('bigmap-canvas').getBoundingClientRect(), way = game.map.tapped(e.clientX - box.left, e.clientY - box.top);
+  if (way === null) return;
+  toggleMap();
+  send({ t: 'warp', way });
+}
 
 // Buttons for thumbs. pointerdown, not click: it answers at once, also while other fingers are down.
 const press = (id, f) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); f(); });
@@ -451,6 +480,7 @@ press('pause-btn', () => pause());
 press('talk', () => { $('emotes').hidden = !$('emotes').hidden; });
 press('selfie', () => startSelfie());
 $('map-close').onclick = toggleMap;
+$('bigmap-canvas').onclick = tapMap;
 EMOTES.forEach(({ icon }, e) => {
   const b = document.createElement('button');
   b.type = 'button';
@@ -480,6 +510,7 @@ addEventListener('keydown', (e) => {
   if (!game || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'Escape' && puzzle.open) { puzzle.close(false); return; }
   if ((e.code === 'Escape' || e.code === 'KeyC') && view.selfie) { stopSelfie(true); return; }
+  if (e.code === 'Escape' && !$('bigmap').hidden) { toggleMap(); return; }
   if (e.code === 'Escape' && playing) { pause(); return; }
   if (!playing) return;
   if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
@@ -880,7 +911,7 @@ function frame(now) {
     game.map.draw($('minimap'), game, me.x, me.z, 15, { round: true });
     if (!$('bigmap').hidden) {
       const c = $('bigmap-canvas');
-      const w = Math.min(innerWidth - 60, 1500), h = innerHeight - 90;
+      const w = Math.min(innerWidth - 60, 1500), h = innerHeight - 130;
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       game.map.drawAll(c, game);
     }

@@ -30,6 +30,7 @@ computer's firewall if it asks). One player taps **New labyrinth**; the others t
 | Jumping course: help, play again | 🐣 🦊 🐉, 🔁 | H, R |
 | Selfie, dances, hats | 🤳 | C |
 | Big map | tap the small map | M |
+| Teleport to a waypoint found earlier | tap its picture on the big map | M, then click |
 | Talk | 💬 | 1 to 5 |
 
 ## Play from a Claude artifact
@@ -48,6 +49,8 @@ In this version each page runs the rules for its own explorer.
 - **Keys** in four shapes. A key opens every secret door with its shape, for everyone nearby, for 20 seconds.
   Doors always open from the inside, so nobody gets locked in.
 - **Parchments** that draw a small section of the map around a secret door or a key.
+- **24 waypoints**: rings of light with a picture above. Once found, tap the picture on the big map to teleport there. Each
+  explorer finds their own, and starts with the one at their entry point. Saved labyrinths from before have them too.
 - **24 secret rooms**, each with a lost teddy.
 - **32 bonus doors**, each with a hat behind it. They only open shortcuts to dead ends that can also be reached on foot, so
   nobody needs them and nobody can be locked in. Saved labyrinths from before have them too, worked out from their walls.

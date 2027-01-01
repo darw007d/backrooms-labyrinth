@@ -5,6 +5,7 @@ import { CELL, COLORS, EMOTES, PILLAR, PLATE_R, WALL_H, WALL_T } from '../shared
 import { CourseView } from './courseview.js';
 import { hasHat, isSolved, wornHat } from '../shared/gates.js';
 import { playerName, t } from '../shared/lang.js';
+import { WAY_ICONS, knowsWay } from '../shared/waypoints.js';
 import { DIRS, E, LIGHT_BIT, N, PILLAR_BIT, S, W, cellCentre } from '../shared/world.js';
 import { ceilingTexture, floorTextures, gateTexture, labelTexture, portalTexture, secretDoorTexture, wallTextures } from './textures.js';
 import { makeHat } from './hats.js';
@@ -112,6 +113,8 @@ export class View {
 
     this.makeGates(wallGeo);
     this.makePortals();
+    this.makeWaypoints();
+    this.lightWays(found);
     this.self = null;
     this.selfie = null;
     this.hatMeshes = new Map();
@@ -174,6 +177,38 @@ export class View {
       this.scene.add(m);
       return m;
     });
+  }
+
+  // A ring of light on the floor with its picture floating above: green once found.
+  makeWaypoints() {
+    const ring = new THREE.RingGeometry(0.95, 1.2, 40).rotateX(-Math.PI / 2), disc = new THREE.CircleGeometry(0.95, 32).rotateX(-Math.PI / 2);
+    const beam = new THREE.CylinderGeometry(1.08, 1.08, 1.5, 32, 1, true);
+    const fade = labelTexture((c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#000'); g.addColorStop(1, '#fff'); c.fillStyle = g; c.fillRect(0, 0, W, H); }, 4, 64);
+    const glow = (color, opacity, more) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, ...more });
+    this.wayMats = ['#adb5bd', '#20c997'].map((c) => ({ ring: glow(c, 0.9), disc: glow(c, 0.25), beam: glow(c, 0.45, { alphaMap: fade, side: THREE.DoubleSide }) }));
+    this.wayMeshes = this.world.waypoints.map((q) => {
+      const g = new THREE.Group(), map = labelTexture((c, W, H) => {
+        c.fillStyle = '#fffbe6'; c.beginPath(); c.arc(W / 2, H / 2, W / 2 - 4, 0, 7); c.fill();
+        c.font = `${W * 0.6}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#000'; c.fillText(WAY_ICONS[q.id], W / 2, H / 2 + 5);
+      }, 128, 128);
+      const parts = { ring: new THREE.Mesh(ring), disc: new THREE.Mesh(disc), beam: new THREE.Mesh(beam) };
+      parts.ring.position.y = 0.03; parts.disc.position.y = 0.02; parts.beam.position.y = 0.76;
+      const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
+      icon.scale.setScalar(0.72);
+      g.add(parts.disc, parts.ring, parts.beam, icon);
+      g.position.set(cellCentre(q.x), 0, cellCentre(q.z));
+      g.userData = { parts, icon, id: q.id };
+      g.visible = false;
+      this.scene.add(g);
+      return g;
+    });
+  }
+
+  lightWays(found) {
+    for (const { userData: { parts, id } } of this.wayMeshes) {
+      const m = this.wayMats[knowsWay(found, id) ? 1 : 0];
+      for (const k in parts) parts[k].material = m[k];
+    }
   }
 
   // Courses are seen from behind the explorer, so that jumps are easy to judge. The labyrinth never is.
@@ -719,6 +754,14 @@ export class View {
       if (!h.visible) continue;
       h.userData.spin.rotation.y = t * 1.3;
       h.userData.spin.position.y = h.userData.lift + Math.sin(t * 2 + h.position.x) * 0.07;
+    }
+    for (const g of this.wayMeshes) {
+      const away = Math.hypot(g.position.x - me.x, g.position.z - me.z), { icon, parts } = g.userData;
+      g.visible = away < VIEW * CELL;
+      if (!g.visible) continue;
+      icon.position.y = 1.75 + Math.sin(t * 1.8 + g.position.x) * 0.08;
+      icon.visible = away > 1.3; // not in the face of someone standing in it
+      parts.beam.visible = away > 1.2;
     }
     for (const m of this.portalMeshes) m.visible = Math.abs(m.position.x - me.x) < VIEW * CELL && Math.abs(m.position.z - me.z) < VIEW * CELL;
   }
